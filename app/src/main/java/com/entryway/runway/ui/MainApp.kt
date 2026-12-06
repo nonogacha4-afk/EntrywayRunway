@@ -111,6 +111,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onCheckUpdate = { viewModel.checkForAppUpdate(silent = false) },
                     onInstallUpdate = viewModel::downloadAndInstallUpdate,
                     onToggleStickerBorder = viewModel::toggleStickerBorder,
+                    onToggleRunwayShutterSound = viewModel::toggleRunwayShutterSound,
                     onSetCutoutMode = viewModel::setCutoutMode,
                     onPreDownloadCutoutModel = viewModel::preDownloadCutoutModel,
                     onImportPhotoForDate = viewModel::importSinglePhotoForDate,

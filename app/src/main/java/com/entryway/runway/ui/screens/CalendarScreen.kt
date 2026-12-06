@@ -117,6 +117,7 @@ fun CalendarScreen(
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onToggleStickerBorder: () -> Unit,
+    onToggleRunwayShutterSound: () -> Unit,
     onSetCutoutMode: (CutoutMode) -> Unit,
     onPreDownloadCutoutModel: () -> Unit,
     onImportPhotoForDate: (LocalDate, Uri) -> Unit,
@@ -1051,6 +1052,39 @@ fun CalendarScreen(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (state.stickerBorderEnabled) Color.White else AppColors.InkSecondary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "런웨이 셔터음",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AppColors.InkPrimary
+                                        )
+                                        Text(
+                                            text = "런웨이 코디 전환 시 잔잔한 카메라 셔터음 재생",
+                                            fontSize = 10.5.sp,
+                                            color = AppColors.InkSecondary
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (state.runwayShutterSoundEnabled) AppColors.Terracotta else AppColors.MutedSurface,
+                                        modifier = Modifier.clickable { onToggleRunwayShutterSound() }
+                                    ) {
+                                        Text(
+                                            text = if (state.runwayShutterSoundEnabled) "ON" else "OFF",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (state.runwayShutterSoundEnabled) Color.White else AppColors.InkSecondary,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                         )
                                     }

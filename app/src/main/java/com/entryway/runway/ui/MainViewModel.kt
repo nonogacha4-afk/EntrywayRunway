@@ -175,6 +175,7 @@ data class MainUiState(
     val customBackdropUri: String? = null,
     val runwaySlideIdx: Int = 0,
     val runwayPlaying: Boolean = true,
+    val runwayShutterSoundEnabled: Boolean = false,
     val runwayToast: String? = null,
     // Cutout Engine (Quality RMBG-1.4 / Speed ML Kit Subject Segmentation + Paper Sticker Border)
     val cutoutMode: CutoutMode = CutoutMode.QUALITY,
@@ -1506,6 +1507,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleStickerBorder() {
         _uiState.update { it.copy(stickerBorderEnabled = !it.stickerBorderEnabled) }
+    }
+
+    fun toggleRunwayShutterSound() {
+        _uiState.update { it.copy(runwayShutterSoundEnabled = !it.runwayShutterSoundEnabled) }
     }
 
     fun preDownloadCutoutModel() {
