@@ -141,7 +141,9 @@ data class MainUiState(
     // Smart / Manual Cutout Editor
     val editingCutoutTarget: CutoutEditTarget? = null,
     val isApplyingManualErase: Boolean = false,
+    val isPreparingAiSession: Boolean = false,
     val aiEditModelProgress: Float? = null,
+    val aiEditError: String? = null,
     val aiPreviewMatte: FloatArray? = null,
     val aiPreviewWidth: Int = 0,
     val aiPreviewHeight: Int = 0,
@@ -250,6 +252,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var undoSelectedDay: Int = today.dayOfMonth
     private var toastJob: Job? = null
     private var runwayJob: Job? = null
+    private var prepareAiJob: Job? = null
     private var smartTouchJob: Job? = null
     private var interactiveSession: InteractiveCutoutSession? = null
     private var failureContinuation: ((Boolean) -> Unit)? = null
@@ -853,6 +856,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cutoutPath = rec.cutoutPath ?: rec.originalPath ?: return
         val origPath = rec.originalPath ?: cutoutPath
 
+        prepareAiJob?.cancel()
         smartTouchJob?.cancel()
         interactiveSession?.close()
         interactiveSession = null
@@ -877,7 +881,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         fromImportBatch = fromImportBatch
                     ),
                     isApplyingManualErase = false,
+                    isPreparingAiSession = false,
                     aiEditModelProgress = null,
+                    aiEditError = null,
                     aiPreviewMatte = null,
                     aiPreviewWidth = 0,
                     aiPreviewHeight = 0,
@@ -890,6 +896,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissCutoutBrushEditor() {
+        prepareAiJob?.cancel()
         smartTouchJob?.cancel()
         interactiveSession?.close()
         interactiveSession = null
@@ -897,7 +904,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 editingCutoutTarget = null,
                 isApplyingManualErase = false,
+                isPreparingAiSession = false,
                 aiEditModelProgress = null,
+                aiEditError = null,
                 aiPreviewMatte = null,
                 aiPreviewWidth = 0,
                 aiPreviewHeight = 0,
@@ -906,6 +915,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isDetectingSubjects = false
             )
         }
+    }
+
+    fun prepareSmartAiSession() {
+        val target = _uiState.value.editingCutoutTarget ?: return
+        if (interactiveSession != null || prepareAiJob?.isActive == true) return
+        prepareAiJob = viewModelScope.launch {
+            getOrCreateInteractiveSession(target)
+        }
+    }
+
+    private suspend fun getOrCreateInteractiveSession(target: CutoutEditTarget): InteractiveCutoutSession? {
+        interactiveSession?.let { return it }
+        _uiState.update { it.copy(isPreparingAiSession = true, aiEditError = null) }
+        val res = SubjectCutoutEngine.openInteractiveSession(
+            context = getApplication(),
+            source = target.originalBitmap,
+            onModelProgress = { prog ->
+                _uiState.update { cur ->
+                    cur.copy(aiEditModelProgress = if (prog < 1f) prog else null)
+                }
+            }
+        )
+        if (res.isFailure) {
+            val msg = res.exceptionOrNull()?.message ?: "스마트 AI 모델을 준비하지 못했어요."
+            _uiState.update {
+                it.copy(
+                    isPreparingAiSession = false,
+                    aiEditModelProgress = null,
+                    aiEditError = msg
+                )
+            }
+            return null
+        }
+        val session = res.getOrThrow()
+        interactiveSession = session
+        _uiState.update {
+            it.copy(
+                isPreparingAiSession = false,
+                aiEditModelProgress = null,
+                aiEditError = null
+            )
+        }
+        return session
     }
 
     fun runSmartAiTouchStrokes(strokes: List<SmartTouchStroke>) {
@@ -917,36 +969,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     aiPreviewMatte = null,
                     aiPreviewWidth = 0,
                     aiPreviewHeight = 0,
-                    isRunningAiTouch = false
+                    isRunningAiTouch = false,
+                    aiEditError = null
                 )
             }
             return
         }
 
         smartTouchJob = viewModelScope.launch {
-            _uiState.update { it.copy(isRunningAiTouch = true) }
-            val session = interactiveSession ?: run {
-                val res = SubjectCutoutEngine.openInteractiveSession(
-                    context = getApplication(),
-                    source = target.originalBitmap,
-                    onModelProgress = { prog ->
-                        _uiState.update { cur ->
-                            cur.copy(aiEditModelProgress = if (prog < 1f) prog else null)
-                        }
-                    }
-                )
-                if (res.isFailure) {
-                    _uiState.update { it.copy(isRunningAiTouch = false, aiEditModelProgress = null) }
-                    showCalendarToast(res.exceptionOrNull()?.message ?: "스마트 AI 모델을 준비하지 못했어요.")
-                    return@launch
-                }
-                res.getOrThrow().also { interactiveSession = it }
+            _uiState.update { it.copy(isRunningAiTouch = true, aiEditError = null) }
+            prepareAiJob?.join()
+            val session = getOrCreateInteractiveSession(target)
+            if (session == null) {
+                _uiState.update { it.copy(isRunningAiTouch = false) }
+                return@launch
             }
 
             val maskRes = session.segmentMask(strokes)
             if (maskRes.isFailure) {
-                _uiState.update { it.copy(isRunningAiTouch = false) }
-                showCalendarToast(maskRes.exceptionOrNull()?.message ?: "AI 경계를 계산하지 못했어요.")
+                val msg = maskRes.exceptionOrNull()?.message ?: "AI 경계를 계산하지 못했어요."
+                _uiState.update {
+                    it.copy(
+                        isRunningAiTouch = false,
+                        aiEditError = msg
+                    )
+                }
                 return@launch
             }
 
@@ -956,6 +1003,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     aiPreviewWidth = session.workingBitmap.width,
                     aiPreviewHeight = session.workingBitmap.height,
                     aiEditModelProgress = null,
+                    aiEditError = null,
                     isRunningAiTouch = false
                 )
             }
@@ -969,7 +1017,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val session = interactiveSession ?: return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isApplyingManualErase = true) }
+            _uiState.update { it.copy(isApplyingManualErase = true, aiEditError = null) }
             val cutoutRes = SubjectCutoutEngine.buildCutoutFromMatte(
                 source = session.workingBitmap,
                 matte = matte,
@@ -978,8 +1026,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 addStickerBorder = st.stickerBorderEnabled
             )
             if (cutoutRes.isFailure) {
-                _uiState.update { it.copy(isApplyingManualErase = false) }
-                showCalendarToast(cutoutRes.exceptionOrNull()?.message ?: "선택한 피사체로 누끼를 만들지 못했어요.")
+                val msg = cutoutRes.exceptionOrNull()?.message ?: "선택한 피사체로 누끼를 만들지 못했어요."
+                _uiState.update { it.copy(isApplyingManualErase = false, aiEditError = msg) }
                 return@launch
             }
             commitEditedCutoutBitmap(target, cutoutRes.getOrThrow(), "AI 터치로 깔끔하게 다시 땄어요!")
@@ -1079,6 +1127,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             cur.batchPhase
         }
 
+        prepareAiJob?.cancel()
         smartTouchJob?.cancel()
         interactiveSession?.close()
         interactiveSession = null
@@ -1092,7 +1141,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 canUndo = true,
                 editingCutoutTarget = null,
                 isApplyingManualErase = false,
+                isPreparingAiSession = false,
                 aiEditModelProgress = null,
+                aiEditError = null,
                 aiPreviewMatte = null,
                 aiPreviewWidth = 0,
                 aiPreviewHeight = 0,
@@ -1109,6 +1160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        prepareAiJob?.cancel()
         smartTouchJob?.cancel()
         interactiveSession?.close()
         interactiveSession = null

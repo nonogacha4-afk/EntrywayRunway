@@ -1,10 +1,10 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Token-Efficient Line-Indexed Navigation Map (`v1.0.10`). Read this map first and `read_file` only exact target line ranges.
+> Token-Efficient Line-Indexed Navigation Map (`v1.0.11`). Read this map first and `read_file` only exact target line ranges.
 
 ## Build & Manifest
 - `gradle/libs.versions.toml` — Version catalog (AGP 8.9.1, Kotlin 2.1.20, Compose BOM 2025.05.00, CameraX 1.4.2, ONNX Runtime 1.21.0, ML Kit Subject Segmentation 16.0.0-beta1, MediaPipe Tasks Vision 1.0.0, Coil 2.7.0)
-- `app/build.gradle.kts` (`L1–L76`) — `com.entryway.runway`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, `versionCode 11`, `versionName 1.0.10`
+- `app/build.gradle.kts` (`L1–L76`) — `com.entryway.runway`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, `versionCode 12`, `versionName 1.0.11`
 - `app/src/main/AndroidManifest.xml` (`L1–L49`) — `android:largeHeap="true"`, `subject_segment` ML Kit metadata, Permissions + `FileProvider`
 - `app/src/main/res/drawable-nodpi/ic_launcher_foreground.png` — Character-illustrated Sisters & Teddy Bear Adaptive Icon (`432x432` safe-zone, Google Flow `Nano Banana Pro` 2K)
 - `app/src/main/res/drawable-nodpi/ic_cutout_scissors.png` — Transparent watercolor craft scissors (`192x192`, Google Flow)
@@ -28,7 +28,7 @@
 - `ui/theme/Theme.kt` (`L1–L42`) — Editorial palette (`#FAF8F5`, `#FFFFFF`, `#C86D44`, `#EBE6DF`)
 - `ui/components/OutfitImageHelper.kt` — `OutfitRecordVisual`, `CandidateVisual`, `resolveDrawableId`
 - `ui/components/CutoutScanningOverlay.kt` (`L95–L315`) — `randomCutoutCaptions()` (32 shuffled Korean captions, tap-to-next) & `CutoutScanningOverlay` (360° perimeter `ic_cutout_scissors` + falling paper confetti scraps)
-- `ui/components/CutoutBrushEditorModal.kt` (`L1–L560`) — 3-tab Smart Cutout Editor (`AI 터치` MagicTouch `+`/`-`, `피사체 선택` ML Kit multi-subject, `직접 지우기` manual brush)
+- `ui/components/CutoutBrushEditorModal.kt` (`L1–L600`) — 3-tab Smart Cutout Editor (`AI 터치` MagicTouch `+`/`-` with pre-warm + inline errors, `피사체 선택` ML Kit multi-subject, `직접 지우기` manual brush)
 - `ui/MainApp.kt` (`L46–L255`) — Scaffold, Galaxy system `BackHandler`, 4-tab watercolor bottom bar, top-level `CutoutBrushEditorModal` host
 - `ui/MainViewModel.kt`:
   - `L81–L210`: `CutoutEditTarget`, `MainUiState` (includes AI touch matte & multi-subject state), `growthLineup`, `confirmedImportItems`

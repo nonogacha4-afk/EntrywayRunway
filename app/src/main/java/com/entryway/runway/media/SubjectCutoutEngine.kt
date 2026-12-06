@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.ParcelFileDescriptor
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.mediapipe.framework.image.BitmapImageBuilder
@@ -18,6 +19,7 @@ import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.components.containers.NormalizedKeypoint
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.interactivesegmenter.InteractiveSegmenter
 import com.google.mediapipe.tasks.vision.interactivesegmenter.InteractiveSegmenterOptions
 import com.google.mediapipe.tasks.vision.interactivesegmenter.Stroke
@@ -79,7 +81,9 @@ data class DetectedSubjectItem(
  */
 class InteractiveCutoutSession(
     private val segmenter: InteractiveSegmenter,
-    val workingBitmap: Bitmap
+    val workingBitmap: Bitmap,
+    private val backingResource: AutoCloseable? = null,
+    @Suppress("unused") private val backingBuffer: ByteBuffer? = null
 ) : AutoCloseable {
     private val mutex = Mutex()
 
@@ -107,7 +111,11 @@ class InteractiveCutoutSession(
 
                 val mpMask = segmenter.segment(mpStrokes)
                 try {
-                    extractMpMaskMatte(mpMask, workingBitmap.width, workingBitmap.height)
+                    val matte = extractMpMaskMatte(mpMask, workingBitmap.width, workingBitmap.height)
+                    if (!matte.any { it > 0.35f }) {
+                        throw IllegalStateException("먼저 '+ 남기기'로 남길 아이나 옷 위를 한 번 콕 찍어주세요.")
+                    }
+                    matte
                 } finally {
                     runCatching { mpMask.close() }
                 }
@@ -117,6 +125,7 @@ class InteractiveCutoutSession(
 
     override fun close() {
         runCatching { segmenter.close() }
+        runCatching { backingResource?.close() }
     }
 
     private fun extractMpMaskMatte(mpMask: MPImage, targetW: Int, targetH: Int): FloatArray {
@@ -211,7 +220,7 @@ object SubjectCutoutEngine {
     private const val MIN_VALID_MODEL_BYTES = 35_000_000L
 
     private const val INTERACTIVE_MODEL_URL =
-        "https://huggingface.co/litert-community/MediaPipe-InteractiveSegmenter-MagicTouch/resolve/main/interactive_segmentation.task"
+        "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/latest/interactive_segmentation.task"
     private const val INTERACTIVE_MODEL_FILE_NAME = "interactive_segmentation.task"
     private const val MIN_VALID_INTERACTIVE_MODEL_BYTES = 20_000_000L
 
@@ -1024,13 +1033,47 @@ object SubjectCutoutEngine {
                 }
             }
 
-            val mappedBuffer = withContext(Dispatchers.IO) {
-                FileInputStream(modelFile).channel.use { ch ->
-                    ch.map(FileChannel.MapMode.READ_ONLY, 0L, modelFile.length())
+            val pfd = runCatching {
+                ParcelFileDescriptor.open(modelFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            }.getOrNull()
+
+            if (pfd != null) {
+                val fdAttempt = runCatching {
+                    val baseOptions = BaseOptions.builder()
+                        .setModelAssetFileDescriptor(pfd.fd)
+                        .setDelegate(Delegate.CPU)
+                        .build()
+                    val options = InteractiveSegmenterOptions.builder()
+                        .setBaseOptions(baseOptions)
+                        .build()
+                    val segmenter = InteractiveSegmenter.createFromOptions(context, options)
+                    try {
+                        segmenter.setImage(BitmapImageBuilder(working).build())
+                        InteractiveCutoutSession(
+                            segmenter = segmenter,
+                            workingBitmap = working,
+                            backingResource = pfd
+                        )
+                    } catch (t: Throwable) {
+                        runCatching { segmenter.close() }
+                        throw t
+                    }
                 }
+                if (fdAttempt.isSuccess) {
+                    return@runCatching fdAttempt.getOrThrow()
+                }
+                runCatching { pfd.close() }
+            }
+
+            // Fallback: allocateDirect(bytes) keeps native pointer alive for MediaPipe C++
+            val bytes = withContext(Dispatchers.IO) { modelFile.readBytes() }
+            val directBuffer = ByteBuffer.allocateDirect(bytes.size).apply {
+                put(bytes)
+                rewind()
             }
             val baseOptions = BaseOptions.builder()
-                .setModelAssetBuffer(mappedBuffer)
+                .setModelAssetBuffer(directBuffer)
+                .setDelegate(Delegate.CPU)
                 .build()
             val options = InteractiveSegmenterOptions.builder()
                 .setBaseOptions(baseOptions)
@@ -1038,7 +1081,11 @@ object SubjectCutoutEngine {
             val segmenter = InteractiveSegmenter.createFromOptions(context, options)
             try {
                 segmenter.setImage(BitmapImageBuilder(working).build())
-                InteractiveCutoutSession(segmenter = segmenter, workingBitmap = working)
+                InteractiveCutoutSession(
+                    segmenter = segmenter,
+                    workingBitmap = working,
+                    backingBuffer = directBuffer
+                )
             } catch (t: Throwable) {
                 runCatching { segmenter.close() }
                 throw t

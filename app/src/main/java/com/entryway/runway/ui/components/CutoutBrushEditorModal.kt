@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,13 +99,16 @@ fun CutoutBrushEditorModal(
     cutoutBitmap: Bitmap,
     dateLabel: String,
     isApplying: Boolean,
+    isPreparingAiSession: Boolean,
     aiModelProgress: Float?,
+    aiEditError: String?,
     aiPreviewMatte: FloatArray?,
     aiPreviewWidth: Int,
     aiPreviewHeight: Int,
     isRunningAiTouch: Boolean,
     detectedSubjects: List<DetectedSubjectItem>,
     isDetectingSubjects: Boolean,
+    onPrepareAiSession: () -> Unit,
     onRunAiTouchStrokes: (List<SmartTouchStroke>) -> Unit,
     onApplyAiMatte: () -> Unit,
     onDetectSubjects: () -> Unit,
@@ -118,6 +122,9 @@ fun CutoutBrushEditorModal(
     val smartStrokes = remember(originalBitmap) { mutableStateListOf<SmartTouchStroke>() }
     val activeSmartPoints = remember(originalBitmap) { mutableStateListOf<Pair<Float, Float>>() }
     var smartMode by remember { mutableStateOf(SmartStrokeMode.POSITIVE) }
+    val currentSmartMode by rememberUpdatedState(smartMode)
+    val currentIsApplying by rememberUpdatedState(isApplying)
+    val currentOnRunAiTouch by rememberUpdatedState(onRunAiTouchStrokes)
 
     // Multi-Subject State
     var selectedSubjectIndices by remember(detectedSubjects) {
@@ -130,9 +137,15 @@ fun CutoutBrushEditorModal(
     var brushSizeIndex by remember { mutableIntStateOf(1) }
     val brushFraction = BrushPresets[brushSizeIndex].radiusFraction
 
-    LaunchedEffect(activeTab) {
-        if (activeTab == CutoutEditorTab.MULTI_SUBJECT && detectedSubjects.isEmpty() && !isDetectingSubjects) {
-            onDetectSubjects()
+    LaunchedEffect(originalBitmap, activeTab) {
+        when (activeTab) {
+            CutoutEditorTab.AI_TOUCH -> onPrepareAiSession()
+            CutoutEditorTab.MULTI_SUBJECT -> {
+                if (detectedSubjects.isEmpty() && !isDetectingSubjects) {
+                    onDetectSubjects()
+                }
+            }
+            CutoutEditorTab.MANUAL_ERASE -> Unit
         }
     }
 
@@ -275,6 +288,38 @@ fun CutoutBrushEditorModal(
                             }
                         }
 
+                        if (aiEditError != null) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFFF0EC),
+                                border = BorderStroke(1.dp, Color(0xFFE07A67)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = aiEditError,
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF9C2B1B),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "다시 시도",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.Terracotta,
+                                        modifier = Modifier.clickable(enabled = !isRunningAiTouch && !isPreparingAiSession) {
+                                            if (smartStrokes.isEmpty()) onPrepareAiSession()
+                                            else onRunAiTouchStrokes(smartStrokes.toList())
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -282,9 +327,12 @@ fun CutoutBrushEditorModal(
                                 .clip(RoundedCornerShape(14.dp))
                                 .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(14.dp))
                                 .background(Color(0xFF1F1C19))
-                                .pointerInput(originalBitmap, smartMode, isApplying) {
-                                    if (isApplying) return@pointerInput
+                                .pointerInput(originalBitmap) {
                                     awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        if (currentIsApplying) return@awaitEachGesture
+                                        down.consume()
+
                                         val boxW = size.width.toFloat().coerceAtLeast(1f)
                                         val boxH = size.height.toFloat().coerceAtLeast(1f)
                                         val bmpW = originalBitmap.width.toFloat().coerceAtLeast(1f)
@@ -301,8 +349,6 @@ fun CutoutBrushEditorModal(
                                             return nx to ny
                                         }
 
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        down.consume()
                                         activeSmartPoints.clear()
                                         activeSmartPoints.add(toNorm(down.position))
 
@@ -320,12 +366,12 @@ fun CutoutBrushEditorModal(
                                         if (activeSmartPoints.isNotEmpty()) {
                                             smartStrokes.add(
                                                 SmartTouchStroke(
-                                                    mode = smartMode,
+                                                    mode = currentSmartMode,
                                                     points = activeSmartPoints.toList()
                                                 )
                                             )
                                             activeSmartPoints.clear()
-                                            onRunAiTouchStrokes(smartStrokes.toList())
+                                            currentOnRunAiTouch(smartStrokes.toList())
                                         }
                                     }
                                 }
@@ -394,7 +440,7 @@ fun CutoutBrushEditorModal(
                                         .padding(10.dp)
                                 ) {
                                     Text(
-                                        text = "아이/옷 위를 콕 찍으면 AI가 자동으로 경계를 잡아요",
+                                        text = "사진 속 아이/옷 위를 콕 찍거나 그으면 'AI 누끼 적용'이 활성화돼요",
                                         fontSize = 11.sp,
                                         color = Color.White,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -402,7 +448,7 @@ fun CutoutBrushEditorModal(
                                 }
                             }
 
-                            if (isRunningAiTouch) {
+                            if (isPreparingAiSession || isRunningAiTouch) {
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = Color.White.copy(alpha = 0.94f),
@@ -422,7 +468,7 @@ fun CutoutBrushEditorModal(
                                             modifier = Modifier.size(12.dp)
                                         )
                                         Text(
-                                            text = "경계 계산 중...",
+                                            text = if (isRunningAiTouch) "경계 계산 중..." else "AI가 사진 분석 중...",
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = AppColors.InkPrimary
