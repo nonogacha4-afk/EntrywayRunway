@@ -45,6 +45,7 @@ import com.entryway.runway.data.BackdropVisual
 import com.entryway.runway.data.DefaultRunwayBackdrops
 import com.entryway.runway.data.RunwayMode
 import com.entryway.runway.ui.MainUiState
+import com.entryway.runway.ui.components.EditorialRunwayStage
 import com.entryway.runway.ui.components.PaperDollStand
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.theme.AppColors
@@ -135,54 +136,59 @@ fun RunwayScreen(
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(16.dp))
                 ) {
-                    when (val vis = selectedBackdrop.visual) {
-                        is BackdropVisual.DrawableBg -> {
-                            val bgId = rememberDrawableId(vis.drawableName)
-                            if (bgId != 0) {
-                                Image(
-                                    painter = painterResource(id = bgId),
-                                    contentDescription = selectedBackdrop.label,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                    @Composable
+                    fun RenderBackdrop(bgModifier: Modifier) {
+                        when (val vis = selectedBackdrop.visual) {
+                            is BackdropVisual.DrawableBg -> {
+                                val bgId = rememberDrawableId(vis.drawableName)
+                                if (bgId != 0) {
+                                    Image(
+                                        painter = painterResource(id = bgId),
+                                        contentDescription = selectedBackdrop.label,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = bgModifier
+                                    )
+                                }
                             }
-                        }
-                        is BackdropVisual.CustomPhoto -> {
-                            val customUri = state.customBackdropUri
-                            if (!customUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = Uri.parse(customUri),
-                                    contentDescription = "내 사진 배경",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                StudioWallBackground(0xFFF6F4EFL, 0xFFEFEAE2L, 0xFFD2C2AEL)
+                            is BackdropVisual.CustomPhoto -> {
+                                val customUri = state.customBackdropUri
+                                if (!customUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = Uri.parse(customUri),
+                                        contentDescription = "내 사진 배경",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = bgModifier
+                                    )
+                                } else {
+                                    StudioWallBackground(0xFFF6F4EFL, 0xFFEFEAE2L, 0xFFD2C2AEL, modifier = bgModifier)
+                                }
                             }
-                        }
-                        is BackdropVisual.StudioBg -> {
-                            StudioWallBackground(vis.topHex, vis.wallHex, vis.floorHex)
+                            is BackdropVisual.StudioBg -> {
+                                StudioWallBackground(vis.topHex, vis.wallHex, vis.floorHex, modifier = bgModifier)
+                            }
                         }
                     }
 
-                    // Actors on floor baseline (real saved records only)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 46.dp),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        if (state.runwayMode == RunwayMode.WEEK) {
-                            if (activeSlide != null) {
-                                PaperDollStand(
-                                    record = activeSlide,
-                                    contentDescription = "주간 런웨이 코디",
-                                    landingKey = "${activeSlide.day}_${activeSlide.cutoutPath ?: activeSlide.originalPath}",
-                                    catwalkActive = state.runwayPlaying,
-                                    interactivePoke = true,
-                                    modifier = Modifier.fillMaxHeight(0.86f)
-                                )
-                            } else {
+                    if (state.runwayMode == RunwayMode.WEEK && sortedRecords.isNotEmpty()) {
+                        EditorialRunwayStage(
+                            records = sortedRecords,
+                            activeIndex = state.runwaySlideIdx % sortedRecords.size,
+                            monthNum = season.monthNum,
+                            isPlaying = state.runwayPlaying,
+                            backgroundContent = { bgMod -> RenderBackdrop(bgMod) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        RenderBackdrop(Modifier.fillMaxSize())
+
+                        // Actors on floor baseline (real saved records only)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 46.dp),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            if (state.runwayMode == RunwayMode.WEEK) {
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = Color.White.copy(alpha = 0.9f),
@@ -196,54 +202,54 @@ fun RunwayScreen(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
-                            }
-                        } else {
-                            if (growthLineup.isEmpty()) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                    modifier = Modifier.align(Alignment.Center)
-                                ) {
-                                    Text(
-                                        text = "등원룩이 저장되면 성장 런웨이에 등장해요",
-                                        fontSize = 11.5.sp,
-                                        color = AppColors.InkSecondary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
                             } else {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.Bottom
-                                ) {
-                                    growthLineup.forEachIndexed { idx, (label, rec) ->
-                                        val isLast = idx == growthLineup.lastIndex
-                                        Column(
-                                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Bottom
-                                        ) {
-                                            PaperDollStand(
-                                                record = rec,
-                                                landingKey = "${label}_${rec.cutoutPath ?: rec.originalPath}",
-                                                phaseOffset = idx * 1.2f,
-                                                modifier = Modifier.fillMaxHeight(0.65f)
-                                            )
-                                            Spacer(Modifier.height(2.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = if (isLast) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
-                                                border = if (isLast) null else BorderStroke(1.dp, AppColors.BorderHairline)
+                                if (growthLineup.isEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                        modifier = Modifier.align(Alignment.Center)
+                                    ) {
+                                        Text(
+                                            text = "등원룩이 저장되면 성장 런웨이에 등장해요",
+                                            fontSize = 11.5.sp,
+                                            color = AppColors.InkSecondary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        growthLineup.forEachIndexed { idx, (label, rec) ->
+                                            val isLast = idx == growthLineup.lastIndex
+                                            Column(
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Bottom
                                             ) {
-                                                Text(
-                                                    text = label,
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isLast) Color.White else AppColors.InkSecondary,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                PaperDollStand(
+                                                    record = rec,
+                                                    landingKey = "${label}_${rec.cutoutPath ?: rec.originalPath}",
+                                                    phaseOffset = idx * 1.2f,
+                                                    modifier = Modifier.fillMaxHeight(0.65f)
                                                 )
+                                                Spacer(Modifier.height(2.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = if (isLast) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
+                                                    border = if (isLast) null else BorderStroke(1.dp, AppColors.BorderHairline)
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isLast) Color.White else AppColors.InkSecondary,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -475,8 +481,13 @@ fun RunwayScreen(
 }
 
 @Composable
-private fun StudioWallBackground(topHex: Long, wallHex: Long, floorHex: Long) {
-    Column(modifier = Modifier.fillMaxSize()) {
+private fun StudioWallBackground(
+    topHex: Long,
+    wallHex: Long,
+    floorHex: Long,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
         Box(
             modifier = Modifier
                 .weight(0.76f)

@@ -1597,7 +1597,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (st.activeTab == MainTab.RUNWAY && st.runwayMode == RunwayMode.WEEK && st.runwayPlaying && st.currentRecords.size > 1) {
             runwayJob = viewModelScope.launch {
                 while (true) {
-                    delay(1500)
+                    delay(4200)
                     _uiState.update { cur ->
                         val count = cur.currentRecords.size.coerceAtLeast(1)
                         cur.copy(runwaySlideIdx = (cur.runwaySlideIdx + 1) % count)
