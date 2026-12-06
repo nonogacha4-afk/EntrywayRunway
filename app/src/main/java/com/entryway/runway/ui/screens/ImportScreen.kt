@@ -574,13 +574,14 @@ fun ImportScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(200.dp)
+                                        .height(360.dp)
                                         .clip(RoundedCornerShape(14.dp))
+                                        .background(AppColors.MutedSurface)
                                         .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(14.dp))
-                                        .background(AppColors.BgPaper)
                                 ) {
                                     CandidateVisual(
                                         candidate = phase.current,
+                                        contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                     CutoutScanningOverlay(
@@ -629,11 +630,16 @@ fun ImportScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(200.dp)
+                                        .height(360.dp)
                                         .clip(RoundedCornerShape(14.dp))
+                                        .background(AppColors.MutedSurface)
                                         .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(14.dp))
                                 ) {
-                                    CandidateVisual(candidate = phase.item, modifier = Modifier.fillMaxSize())
+                                    CandidateVisual(
+                                        candidate = phase.item,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(

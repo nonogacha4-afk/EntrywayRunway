@@ -118,6 +118,9 @@ data class MainUiState(
     // Background Cutout on Calendar
     val bgCutoutMonthKey: String? = null,
     val bgCutoutDay: Int? = null,
+    val bgCutoutPreviewBitmap: Bitmap? = null,
+    val bgCutoutMinimized: Boolean = false,
+    val bgCutoutTitle: String = "",
     val bgCutoutFailedDate: LocalDate? = null,
     val bgCutoutFailedOriginalPath: String? = null,
     val bgCutoutFailedTimeLabel: String? = null,
@@ -473,6 +476,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         activeTab = MainTab.CALENDAR,
                         bgCutoutMonthKey = monthKey,
                         bgCutoutDay = targetDay,
+                        bgCutoutPreviewBitmap = bmp,
+                        bgCutoutMinimized = false,
+                        bgCutoutTitle = "${targetDate.monthValue}월 ${targetDay}일 누끼 오리는 중",
                         bgCutoutFailedDate = null,
                         bgCutoutErrorMessage = null
                     )
@@ -497,6 +503,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             bgCutoutMonthKey = null,
                             bgCutoutDay = null,
+                            bgCutoutPreviewBitmap = null,
+                            bgCutoutMinimized = false,
+                            bgCutoutTitle = "",
                             cutoutModelProgress = null,
                             bgCutoutFailedDate = targetDate,
                             bgCutoutFailedOriginalPath = origPath,
@@ -520,7 +529,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         selectedDay = targetDay,
                         justLandedDay = targetDay,
                         bgCutoutMonthKey = null,
-                        bgCutoutDay = null
+                        bgCutoutDay = null,
+                        bgCutoutPreviewBitmap = null,
+                        bgCutoutMinimized = false,
+                        bgCutoutTitle = ""
                     ).withReclassifiedImport()
                 }
                 showCalendarToast("${targetDate.monthValue}월 ${targetDay}일 스티커 완성!")
@@ -612,6 +624,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectedDay = day,
                     bgCutoutMonthKey = monthKey,
                     bgCutoutDay = day,
+                    bgCutoutPreviewBitmap = bmp,
+                    bgCutoutMinimized = false,
+                    bgCutoutTitle = "${targetDate.monthValue}월 ${day}일 누끼 오리는 중",
                     bgCutoutFailedDate = null,
                     bgCutoutErrorMessage = null
                 )
@@ -636,6 +651,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         bgCutoutMonthKey = null,
                         bgCutoutDay = null,
+                        bgCutoutPreviewBitmap = null,
+                        bgCutoutMinimized = false,
+                        bgCutoutTitle = "",
                         cutoutModelProgress = null,
                         bgCutoutFailedDate = targetDate,
                         bgCutoutFailedOriginalPath = origPath,
@@ -659,7 +677,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectedDay = day,
                     justLandedDay = day,
                     bgCutoutMonthKey = null,
-                    bgCutoutDay = null
+                    bgCutoutDay = null,
+                    bgCutoutPreviewBitmap = null,
+                    bgCutoutMinimized = false,
+                    bgCutoutTitle = ""
                 ).withReclassifiedImport()
             }
             showCalendarToast("${targetDate.monthValue}월 ${day}일 스티커 완성!")
@@ -707,6 +728,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 bgCutoutFailedTimeLabel = null,
                 bgCutoutErrorMessage = null
             )
+        }
+    }
+
+    fun minimizeBgCutoutModal() {
+        _uiState.update { it.copy(bgCutoutMinimized = true) }
+    }
+
+    fun refineExistingCutout(day: Int) {
+        val st = _uiState.value
+        val rec = st.currentRecords[day] ?: return
+        val ym = st.activeYearMonth
+        val monthKey = ym.toString()
+        val sourcePath = rec.cutoutPath ?: rec.originalPath ?: return
+
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(sourcePath) }
+            if (bmp == null) {
+                showCalendarToast("기존 이미지를 불러오지 못했어요.")
+                return@launch
+            }
+            undoRecordsSnapshot = _uiState.value.recordsByMonth
+            undoSelectedDay = _uiState.value.selectedDay
+
+            _uiState.update {
+                it.copy(
+                    selectedDay = day,
+                    bgCutoutMonthKey = monthKey,
+                    bgCutoutDay = day,
+                    bgCutoutPreviewBitmap = bmp,
+                    bgCutoutMinimized = false,
+                    bgCutoutTitle = "${ym.monthValue}월 ${day}일 추가 정밀 누끼 중"
+                )
+            }
+
+            val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(
+                context = getApplication(),
+                source = bmp,
+                addStickerBorder = _uiState.value.stickerBorderEnabled,
+                refinePass = true,
+                onModelProgress = { prog ->
+                    _uiState.update {
+                        it.copy(
+                            cutoutModelProgress = if (prog < 1f) prog else null,
+                            isCutoutModelReady = prog >= 1f
+                        )
+                    }
+                }
+            )
+            if (cutoutRes.isFailure) {
+                _uiState.update {
+                    it.copy(
+                        bgCutoutMonthKey = null,
+                        bgCutoutDay = null,
+                        bgCutoutPreviewBitmap = null,
+                        bgCutoutMinimized = false,
+                        bgCutoutTitle = "",
+                        cutoutModelProgress = null
+                    )
+                }
+                showCalendarToast("추가 누끼에서 배경 분리에 실패해 기존 이미지를 유지했어요.")
+                return@launch
+            }
+
+            val refinedPath = repository.saveCutoutBitmap(cutoutRes.getOrThrow(), "ref_${monthKey}_$day")
+            val updatedRec = rec.copy(saveType = SaveType.CUTOUT, cutoutPath = refinedPath)
+            val cur = _uiState.value
+            val updatedDayMap = cur.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(day, updatedRec) }
+            val updatedAll = cur.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
+            repository.persistAll(updatedAll)
+
+            _uiState.update {
+                it.copy(
+                    recordsByMonth = updatedAll,
+                    selectedDay = day,
+                    justLandedDay = day,
+                    canUndo = true,
+                    bgCutoutMonthKey = null,
+                    bgCutoutDay = null,
+                    bgCutoutPreviewBitmap = null,
+                    bgCutoutMinimized = false,
+                    bgCutoutTitle = ""
+                ).withReclassifiedImport()
+            }
+            showCalendarToast("${ym.monthValue}월 ${day}일 추가 누끼 완료! (되돌리기 가능)")
+            delay(500)
+            _uiState.update { it.copy(justLandedDay = null) }
         }
     }
 

@@ -459,14 +459,15 @@ fun CameraScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(220.dp)
+                                .height(380.dp)
                                 .clip(RoundedCornerShape(12.dp))
+                                .background(AppColors.MutedSurface)
                                 .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(12.dp))
                         ) {
                             Image(
                                 bitmap = capturedBmp.asImageBitmap(),
                                 contentDescription = "촬영된 사진",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                             if (state.isCapturingCutout) {

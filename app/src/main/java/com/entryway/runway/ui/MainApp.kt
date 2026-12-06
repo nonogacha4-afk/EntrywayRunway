@@ -107,7 +107,9 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onImportPhotoForDate = viewModel::importSinglePhotoForDate,
                     onOpenCameraForDate = viewModel::openCameraForDate,
                     onConfirmBgCutoutOriginal = viewModel::confirmBgCutoutSaveOriginal,
-                    onDismissBgCutoutFailure = viewModel::dismissBgCutoutFailure
+                    onDismissBgCutoutFailure = viewModel::dismissBgCutoutFailure,
+                    onRefineDayCutout = viewModel::refineExistingCutout,
+                    onMinimizeBgCutout = viewModel::minimizeBgCutoutModal
                 )
                 MainTab.CAMERA -> CameraScreen(
                     state = state,

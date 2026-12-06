@@ -134,11 +134,13 @@ object SubjectCutoutEngine {
         context: Context,
         source: Bitmap,
         addStickerBorder: Boolean = true,
+        refinePass: Boolean = false,
         onModelProgress: (Float) -> Unit = {}
     ): Result<Bitmap> = withContext(Dispatchers.Default) {
         runCatching {
             val model = ensureModelDownloaded(context, onModelProgress)
             val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            val inferInput = if (refinePass) prepareRefineInput(working) else working
             try {
                 val rawMatte = inferenceMutex.withLock {
                     val env = OrtEnvironment.getEnvironment()
@@ -152,17 +154,43 @@ object SubjectCutoutEngine {
                     // Close session immediately after each cutout so native RAM never accumulates
                     opts.use { sessionOpts ->
                         env.createSession(model.absolutePath, sessionOpts).use { session ->
-                            runRmbgInference(env, session, working)
+                            runRmbgInference(env, session, inferInput)
                         }
                     }
                 }
-                buildCutoutBitmap(working, rawMatte, addStickerBorder)
+                buildCutoutBitmap(working, rawMatte, addStickerBorder, refinePass)
             } finally {
+                if (inferInput !== working && !inferInput.isRecycled) {
+                    inferInput.recycle()
+                }
                 if (working !== source && !working.isRecycled) {
                     working.recycle()
                 }
             }
         }
+    }
+
+    private fun prepareRefineInput(source: Bitmap): Bitmap {
+        val w = source.width
+        val h = source.height
+        val pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val a = (c ushr 24) and 0xFF
+            if (a >= 254) {
+                pixels[i] = c or (0xFF shl 24)
+            } else if (a == 0) {
+                pixels[i] = Color.WHITE
+            } else {
+                val t = a / 255f
+                val r = (((c ushr 16) and 0xFF) * t + 255f * (1f - t)).roundToInt().coerceIn(0, 255)
+                val g = (((c ushr 8) and 0xFF) * t + 255f * (1f - t)).roundToInt().coerceIn(0, 255)
+                val b = ((c and 0xFF) * t + 255f * (1f - t)).roundToInt().coerceIn(0, 255)
+                pixels[i] = Color.rgb(r, g, b)
+            }
+        }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
     }
 
     private fun runRmbgInference(
@@ -282,7 +310,8 @@ object SubjectCutoutEngine {
     private fun buildCutoutBitmap(
         source: Bitmap,
         matte1024: FloatArray,
-        addStickerBorder: Boolean
+        addStickerBorder: Boolean,
+        refinePass: Boolean = false
     ): Bitmap {
         val w = source.width
         val h = source.height
@@ -298,6 +327,8 @@ object SubjectCutoutEngine {
 
         val scaleX = (MODEL_INPUT_SIZE - 1).toFloat() / max(1, w - 1)
         val scaleY = (MODEL_INPUT_SIZE - 1).toFloat() / max(1, h - 1)
+        val edge0 = if (refinePass) 0.36f else 0.25f
+        val edge1 = if (refinePass) 0.76f else 0.70f
 
         for (y in 0 until h) {
             val sy = y * scaleY
@@ -322,9 +353,10 @@ object SubjectCutoutEngine {
                 val bottom = p01 + (p11 - p01) * wx
                 val prob = top + (bottom - top) * wy
 
-                val clean = smoothstep(0.25f, 0.70f, prob)
-                val a = (clean * 255f).roundToInt().coerceIn(0, 255)
                 val idx = y * w + x
+                val prevA = if (refinePass) ((srcPixels[idx] ushr 24) and 0xFF) else 255
+                val clean = smoothstep(edge0, edge1, prob)
+                val a = min(prevA, (clean * 255f).roundToInt().coerceIn(0, 255))
                 fgAlpha[idx] = a
 
                 if (a > 24) {

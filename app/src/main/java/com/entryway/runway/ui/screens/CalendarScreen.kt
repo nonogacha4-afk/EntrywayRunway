@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -85,6 +86,7 @@ import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.UpdateUiState
+import com.entryway.runway.ui.components.CutoutScanningOverlay
 import com.entryway.runway.ui.components.OutfitRecordVisual
 import com.entryway.runway.ui.components.randomCutoutCaptions
 import com.entryway.runway.ui.components.rememberDrawableId
@@ -118,7 +120,9 @@ fun CalendarScreen(
     onImportPhotoForDate: (LocalDate, Uri) -> Unit,
     onOpenCameraForDate: (LocalDate) -> Unit,
     onConfirmBgCutoutOriginal: () -> Unit,
-    onDismissBgCutoutFailure: () -> Unit
+    onDismissBgCutoutFailure: () -> Unit,
+    onRefineDayCutout: (Int) -> Unit,
+    onMinimizeBgCutout: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val season = state.currentSeason
@@ -184,7 +188,8 @@ fun CalendarScreen(
                 records = records,
                 growthLineup = state.growthLineup(),
                 onCycleWeather = onCycleWeather,
-                onSelectStageMode = onSetStageMode
+                onSelectStageMode = onSetStageMode,
+                onRefineSelectedDay = onRefineDayCutout
             )
 
             // Month navigation & Weather pill
@@ -452,67 +457,126 @@ fun CalendarScreen(
             )
         }
 
-        // Background Cutout Live Progress Pill on Calendar
+        // Full-Size Paper-Doll Cutout Overlay OR Minimized Bottom Pill on Calendar
         if (state.bgCutoutDay != null) {
-            val wittyCaptions = remember(state.bgCutoutDay) { randomCutoutCaptions() }
-            var captionIdx by remember(state.bgCutoutDay) { mutableIntStateOf(0) }
-            LaunchedEffect(state.bgCutoutDay, state.cutoutModelProgress == null) {
-                if (state.cutoutModelProgress == null) {
-                    while (true) {
-                        delay(1500L)
-                        captionIdx = (captionIdx + 1) % wittyCaptions.size
+            val previewBmp = state.bgCutoutPreviewBitmap
+            if (previewBmp != null && !state.bgCutoutMinimized) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.54f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = AppColors.BgPaper,
+                        border = BorderStroke(1.dp, AppColors.BorderHairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = state.bgCutoutTitle.ifBlank { "${state.bgCutoutDay}일 누끼 오리는 중" },
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.InkPrimary
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(380.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AppColors.MutedSurface)
+                                    .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(14.dp))
+                            ) {
+                                Image(
+                                    bitmap = previewBmp.asImageBitmap(),
+                                    contentDescription = "누끼 미리보기",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                CutoutScanningOverlay(
+                                    modelProgress = state.cutoutModelProgress,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            TextButton(onClick = onMinimizeBgCutout) {
+                                Text(
+                                    text = "달력 보며 기다리기",
+                                    color = AppColors.InkSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
-            }
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .fillMaxWidth()
-                    .clickable(enabled = state.cutoutModelProgress == null) {
-                        captionIdx = (captionIdx + 1) % wittyCaptions.size
-                    },
-                shape = RoundedCornerShape(14.dp),
-                color = AppColors.CardBg,
-                border = BorderStroke(1.5.dp, AppColors.Terracotta),
-                shadowElevation = 6.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            } else {
+                val wittyCaptions = remember(state.bgCutoutDay) { randomCutoutCaptions() }
+                var captionIdx by remember(state.bgCutoutDay) { mutableIntStateOf(0) }
+                LaunchedEffect(state.bgCutoutDay, state.cutoutModelProgress == null) {
+                    if (state.cutoutModelProgress == null) {
+                        while (true) {
+                            delay(1500L)
+                            captionIdx = (captionIdx + 1) % wittyCaptions.size
+                        }
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .fillMaxWidth()
+                        .clickable(enabled = state.cutoutModelProgress == null) {
+                            captionIdx = (captionIdx + 1) % wittyCaptions.size
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = AppColors.CardBg,
+                    border = BorderStroke(1.5.dp, AppColors.Terracotta),
+                    shadowElevation = 6.dp
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_cutout_scissors),
-                        contentDescription = "누끼 가위",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        val prog = state.cutoutModelProgress
-                        Text(
-                            text = if (prog != null) {
-                                "고품질 누끼 AI 최초 1회 다운로드 중… ${(prog * 100).toInt()}%"
-                            } else {
-                                "${state.bgCutoutDay}일 · ${wittyCaptions[captionIdx]}"
-                            },
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.InkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_cutout_scissors),
+                            contentDescription = "누끼 가위",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(26.dp)
                         )
-                        Text(
-                            text = "탭하면 다른 멘트가 나와요 · 완료되면 달력에 톡! 올라옵니다",
-                            fontSize = 10.5.sp,
-                            color = AppColors.InkSecondary
+                        Column(modifier = Modifier.weight(1f)) {
+                            val prog = state.cutoutModelProgress
+                            Text(
+                                text = if (prog != null) {
+                                    "고품질 누끼 AI 최초 1회 다운로드 중… ${(prog * 100).toInt()}%"
+                                } else {
+                                    "${state.bgCutoutDay}일 · ${wittyCaptions[captionIdx]}"
+                                },
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.InkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "탭하면 다른 멘트가 나와요 · 완료되면 달력에 톡! 올라옵니다",
+                                fontSize = 10.5.sp,
+                                color = AppColors.InkSecondary
+                            )
+                        }
+                        CircularProgressIndicator(
+                            color = AppColors.Terracotta,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    CircularProgressIndicator(
-                        color = AppColors.Terracotta,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
                 }
             }
         }
@@ -673,6 +737,23 @@ fun CalendarScreen(
                         }
 
                         if (existingRecord != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    actionMenuDay = null
+                                    onRefineDayCutout(menuDay)
+                                },
+                                border = BorderStroke(1.dp, AppColors.Terracotta.copy(alpha = 0.6f)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text(
+                                    text = "한 번 더 누끼 따기 (추가 정리)",
+                                    color = AppColors.Terracotta,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
                             OutlinedButton(
                                 onClick = {
                                     actionMenuDay = null
@@ -1246,7 +1327,8 @@ private fun SeasonalArtwallStage(
     records: Map<Int, OutfitRecord>,
     growthLineup: List<Pair<String, OutfitRecord>>,
     onCycleWeather: () -> Unit,
-    onSelectStageMode: (StageViewMode) -> Unit
+    onSelectStageMode: (StageViewMode) -> Unit,
+    onRefineSelectedDay: (Int) -> Unit
 ) {
     val bgRes = rememberDrawableId(seasonBgName)
     val sortedKeys = remember(records) { records.keys.sorted() }
@@ -1353,11 +1435,40 @@ private fun SeasonalArtwallStage(
             when (stageMode) {
                 StageViewMode.SINGLE -> {
                     if (heroRecord != null) {
+                        val activeDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
                         OutfitRecordVisual(
                             record = heroRecord,
                             contentDescription = "오늘의 코디",
                             modifier = Modifier.fillMaxHeight(0.88f)
                         )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, AppColors.Terracotta.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(bottom = 2.dp)
+                                .clickable { onRefineSelectedDay(activeDay) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_cutout_scissors),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "추가 누끼",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.Terracotta
+                                )
+                            }
+                        }
                     } else {
                         Surface(
                             shape = RoundedCornerShape(999.dp),

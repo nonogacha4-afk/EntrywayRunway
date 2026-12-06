@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,10 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +47,10 @@ import androidx.compose.ui.unit.sp
 import com.entryway.runway.R
 import com.entryway.runway.ui.theme.AppColors
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
 
 private val CutoutMirrorCaptionPool = listOf(
     "오늘 등원룩 찰떡이네~ 실루엣 따는 중!",
@@ -67,7 +72,7 @@ private val CutoutMirrorCaptionPool = listOf(
     "컬러감 너무 좋다~ 색감 100% 보존해서 오리는 중",
     "가방 끈·옷깃 디테일까지 정밀 스캔 중이에요",
     "오늘 착장 기록해두면 내년 이맘때 감동 2배!",
-    "쓱— 싹— 보이지 않는 디지털 가위가 달리는 중",
+    "쓱— 싹— 종이인형 가위가 테두리를 도는 중",
     "현관 조명도 오늘 코디를 돕고 있네요, 마무리 중!",
     "종이인형 놀이하듯 톡! 떼어내는 중이에요",
     "다이어리 꾸미기 장인처럼 테두리 컷팅 중…",
@@ -84,44 +89,55 @@ private val CutoutMirrorCaptionPool = listOf(
 
 fun randomCutoutCaptions(): List<String> = CutoutMirrorCaptionPool.shuffled()
 
+private data class PaperScrap(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var rot: Float,
+    var vRot: Float,
+    var sizePx: Float,
+    var life: Float,
+    val maxLife: Float,
+    val color: Color
+)
+
+private val ScrapColors = listOf(
+    Color(0xFFFFFDF9),
+    Color(0xFFC86D44),
+    Color(0xFFF4D5C2),
+    Color(0xFFE8C47C)
+)
+
 @Composable
 fun CutoutScanningOverlay(
     modelProgress: Float?,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "cutoutScan")
-    val scanY by transition.animateFloat(
-        initialValue = 0.08f,
-        targetValue = 0.88f,
+    val transition = rememberInfiniteTransition(label = "paperCut")
+    val perimeterT by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
+            animation = tween(durationMillis = 2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
         ),
-        label = "scanY"
+        label = "perimeterT"
     )
-    val scissorX by transition.animateFloat(
-        initialValue = 0.06f,
-        targetValue = 0.86f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scissorX"
-    )
-    val scissorTilt by transition.animateFloat(
-        initialValue = -10f,
+    val snipWiggle by transition.animateFloat(
+        initialValue = -12f,
         targetValue = 12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 420, easing = LinearEasing),
+            animation = tween(durationMillis = 280, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "scissorTilt"
+        label = "snipWiggle"
     )
     val dashPhase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 40f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
+            animation = tween(durationMillis = 750, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "dashPhase"
@@ -149,72 +165,131 @@ fun CutoutScanningOverlay(
     BoxWithConstraints(modifier = modifier) {
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
-        val scissorSizeDp = 34.dp
+        val insetPx = with(density) { 14.dp.toPx() }
+        val scissorSizeDp = 38.dp
         val scissorSizePx = with(density) { scissorSizeDp.toPx() }
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(color = Color.Black.copy(alpha = 0.28f))
+        val left = insetPx
+        val top = insetPx
+        val right = (wPx - insetPx).coerceAtLeast(left + 1f)
+        val bottom = (hPx - insetPx).coerceAtLeast(top + 1f)
 
-            val inset = 12.dp.toPx()
-            val frameW = (size.width - inset * 2).coerceAtLeast(1f)
-            val frameH = (size.height - inset * 2).coerceAtLeast(1f)
+        val (sx, sy, headingDeg) = when {
+            perimeterT < 0.25f -> {
+                val u = perimeterT / 0.25f
+                Triple(left + (right - left) * u, top, 0f)
+            }
+            perimeterT < 0.50f -> {
+                val u = (perimeterT - 0.25f) / 0.25f
+                Triple(right, top + (bottom - top) * u, 90f)
+            }
+            perimeterT < 0.75f -> {
+                val u = (perimeterT - 0.50f) / 0.25f
+                Triple(right - (right - left) * u, bottom, 180f)
+            }
+            else -> {
+                val u = (perimeterT - 0.75f) / 0.25f
+                Triple(left, bottom - (bottom - top) * u, 270f)
+            }
+        }
+
+        // Paper-doll confetti scraps fluttering off the cutting scissor tip
+        val scraps = remember {
+            MutableList(24) { idx ->
+                PaperScrap(
+                    x = -999f,
+                    y = -999f,
+                    vx = 0f,
+                    vy = 0f,
+                    rot = Random.nextFloat() * 360f,
+                    vRot = (Random.nextFloat() - 0.5f) * 320f,
+                    sizePx = 10f + Random.nextFloat() * 9f,
+                    life = (idx / 24f) * 0.9f,
+                    maxLife = 0.75f + Random.nextFloat() * 0.45f,
+                    color = ScrapColors[idx % ScrapColors.size]
+                )
+            }
+        }
+        var frameTick by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(wPx, hPx) {
+            while (true) {
+                delay(33L)
+                val dt = 0.033f
+                scraps.forEach { s ->
+                    s.life += dt
+                    if (s.life >= s.maxLife || s.x < -100f) {
+                        val angle = Random.nextFloat() * 2f * PI.toFloat()
+                        val speed = 45f + Random.nextFloat() * 90f
+                        s.x = sx
+                        s.y = sy
+                        s.vx = cos(angle) * speed
+                        s.vy = sin(angle) * speed - 35f
+                        s.life = 0f
+                    } else {
+                        s.vy += 260f * dt
+                        s.vx *= 0.985f
+                        s.x += s.vx * dt
+                        s.y += s.vy * dt
+                        s.rot += s.vRot * dt
+                    }
+                }
+                frameTick++
+            }
+        }
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val unusedTick = frameTick
+            drawRect(color = Color.Black.copy(alpha = 0.22f))
+
+            val frameW = (right - left).coerceAtLeast(1f)
+            val frameH = (bottom - top).coerceAtLeast(1f)
 
             drawRoundRect(
-                color = Color(0xFFFFFDF9).copy(alpha = 0.92f),
-                topLeft = Offset(inset, inset),
+                color = Color(0xFFFFFDF9).copy(alpha = 0.95f),
+                topLeft = Offset(left, top),
                 size = Size(frameW, frameH),
                 cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
                 style = Stroke(
-                    width = 2.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), dashPhase)
+                    width = 2.4.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(15f, 10f), dashPhase)
                 )
             )
 
-            val yPx = size.height * scanY
-            val bandHeight = (size.height * 0.14f).coerceAtLeast(24f)
-            val bandTop = (yPx - bandHeight * 0.5f).coerceIn(0f, size.height)
-            val bandEnd = (yPx + bandHeight * 0.5f).coerceIn(0f, size.height)
-
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        AppColors.Terracotta.copy(alpha = 0.36f),
-                        Color(0xFFFFFDF9).copy(alpha = 0.28f),
-                        Color.Transparent
-                    ),
-                    startY = bandTop,
-                    endY = bandEnd
-                ),
-                topLeft = Offset(0f, bandTop),
-                size = Size(size.width, (bandEnd - bandTop).coerceAtLeast(1f))
+            // Active warm scissor cut glow spot
+            drawCircle(
+                color = AppColors.Terracotta.copy(alpha = 0.42f),
+                radius = 20.dp.toPx(),
+                center = Offset(sx, sy)
             )
 
-            drawLine(
-                color = AppColors.Terracotta,
-                start = Offset(inset * 0.6f, yPx),
-                end = Offset(size.width - inset * 0.6f, yPx),
-                strokeWidth = 3.5.dp.toPx()
-            )
-            drawLine(
-                color = Color(0xFFFFFDF9),
-                start = Offset(inset * 0.6f, yPx),
-                end = Offset(size.width - inset * 0.6f, yPx),
-                strokeWidth = 1.5.dp.toPx()
-            )
+            // Rotating paper scraps falling off the blade
+            scraps.forEach { p ->
+                val alpha = (1f - (p.life / p.maxLife)).coerceIn(0f, 1f)
+                if (alpha > 0.04f && p.x > -50f) {
+                    rotate(degrees = p.rot, pivot = Offset(p.x, p.y)) {
+                        drawRoundRect(
+                            color = p.color.copy(alpha = alpha),
+                            topLeft = Offset(p.x - p.sizePx * 0.5f, p.y - p.sizePx * 0.35f),
+                            size = Size(p.sizePx, p.sizePx * 0.65f),
+                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        )
+                    }
+                }
+            }
+            if (unusedTick < 0) Unit
         }
 
-        // Gliding Google Flow Craft Scissors along the scan line
+        // Gliding 360° Perimeter Google Flow Craft Scissors
         Image(
             painter = painterResource(id = R.drawable.ic_cutout_scissors),
-            contentDescription = "오리는 가위",
+            contentDescription = "종이인형 오리는 가위",
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .size(scissorSizeDp)
                 .graphicsLayer {
-                    translationX = (wPx * scissorX).coerceIn(8f, (wPx - scissorSizePx - 8f).coerceAtLeast(8f))
-                    translationY = (hPx * scanY - scissorSizePx * 0.5f).coerceIn(8f, (hPx - scissorSizePx - 8f).coerceAtLeast(8f))
-                    rotationZ = scissorTilt
+                    translationX = (sx - scissorSizePx * 0.5f).coerceIn(0f, (wPx - scissorSizePx).coerceAtLeast(0f))
+                    translationY = (sy - scissorSizePx * 0.5f).coerceIn(0f, (hPx - scissorSizePx).coerceAtLeast(0f))
+                    rotationZ = headingDeg + snipWiggle
                 }
         )
 
@@ -225,7 +300,7 @@ fun CutoutScanningOverlay(
             shadowElevation = 4.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .clickable(enabled = modelProgress == null) {
                     captionIdx = (captionIdx + 1) % shuffledCaptions.size
                 }
