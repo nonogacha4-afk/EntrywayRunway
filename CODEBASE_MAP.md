@@ -1,10 +1,10 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Token-Efficient Line-Indexed Navigation Map (`v1.0.14`). Read this map first and `read_file` only exact target line ranges.
+> Token-Efficient Line-Indexed Navigation Map (`v1.0.15`). Read this map first and `read_file` only exact target line ranges.
 
 ## Build & Manifest
 - `gradle/libs.versions.toml` — Version catalog (AGP 8.9.1, Kotlin 2.1.20, Compose BOM 2025.05.00, CameraX 1.4.2, ONNX Runtime 1.21.0, ML Kit Subject Segmentation 16.0.0-beta1, MediaPipe Tasks Vision 1.0.0, Coil 2.7.0)
-- `app/build.gradle.kts` (`L1–L76`) — `com.entryway.runway`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, `versionCode 15`, `versionName 1.0.14`
+- `app/build.gradle.kts` (`L1–L76`) — `com.entryway.runway`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, `versionCode 16`, `versionName 1.0.15`
 - `app/src/main/AndroidManifest.xml` (`L1–L49`) — `android:largeHeap="true"`, `subject_segment` ML Kit metadata, Permissions + `FileProvider`
 - `app/src/main/res/drawable-nodpi/ic_launcher_foreground.png` — Character-illustrated Sisters & Teddy Bear Adaptive Icon (`432x432` safe-zone, Google Flow `Nano Banana Pro` 2K)
 - `app/src/main/res/drawable-nodpi/ic_cutout_scissors.png` — Transparent watercolor craft scissors (`192x192`, Google Flow)
@@ -29,7 +29,7 @@
 - `ui/components/OutfitImageHelper.kt` — `OutfitRecordVisual`, `CandidateVisual`, `resolveDrawableId`
 - `ui/components/CutoutScanningOverlay.kt` (`L95–L315`) — `randomCutoutCaptions()` (32 shuffled Korean captions, tap-to-next) & `CutoutScanningOverlay` (360° perimeter `ic_cutout_scissors` + falling paper confetti scraps)
 - `ui/components/PaperDollStand.kt` (`L1–L175`) — Zero-distortion acrylic/paper stand physics (elastic landing drop+squash, organic breathing/tilt, interactive poke wiggle + shadow)
-- `ui/components/EditorialRunwayCatwalk.kt` (`L1–L390`) — Editorial Paper-Theater 4.2s catwalk (perspective entrance, 3D pose tilt, DoF blur + Ken Burns, 2-layer shadow, dust motes, bokeh flash, kinetic lower-third, alternating crossfade exit)
+- `ui/components/EditorialRunwayCatwalk.kt` (`L1–L415`) — Editorial Film & Magazine Lookbook Runway (gyro 3-plane parallax, Rack Focus DoF, Dolly Zoom + 3 camera pans, zero-snap 720ms crossfade, layered masthead behind cutout, film grain, print frame & optional shutter click)
 - `ui/components/CutoutBrushEditorModal.kt` (`L1–L640`) — Unified Galaxy Image Clipper–style SAM 2.1 editor (`+ 추가` / `- 빼기` / `지우개` / `스티커 보기` + lift spring animation)
 - `ui/MainApp.kt` (`L46–L250`) — Scaffold, Galaxy system `BackHandler`, 4-tab watercolor bottom bar, top-level `CutoutBrushEditorModal` host
 - `ui/MainViewModel.kt`:

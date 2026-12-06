@@ -30,6 +30,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +74,7 @@ fun RunwayScreen(
 
     val selectedBackdrop = DefaultRunwayBackdrops.find { it.id == state.runwayBackdropId }
         ?: DefaultRunwayBackdrops.first()
+    var shutterSoundOn by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -173,8 +178,10 @@ fun RunwayScreen(
                         EditorialRunwayStage(
                             records = sortedRecords,
                             activeIndex = state.runwaySlideIdx % sortedRecords.size,
+                            year = season.yearMonth.year,
                             monthNum = season.monthNum,
                             isPlaying = state.runwayPlaying,
+                            shutterSoundEnabled = shutterSoundOn,
                             backgroundContent = { bgMod -> RenderBackdrop(bgMod) },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -316,20 +323,38 @@ fun RunwayScreen(
                             }
                         }
 
-                        if (state.runwayMode == RunwayMode.WEEK && sortedRecords.size > 1) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color.White.copy(alpha = 0.94f),
-                                border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                modifier = Modifier.clickable { onTogglePlay() }
-                            ) {
-                                Text(
-                                    text = if (state.runwayPlaying) "일시정지" else "쇼 재생",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppColors.InkPrimary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                        if (state.runwayMode == RunwayMode.WEEK && sortedRecords.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (shutterSoundOn) AppColors.AccentSoft else Color.White.copy(alpha = 0.9f),
+                                    border = BorderStroke(1.dp, if (shutterSoundOn) AppColors.Terracotta else AppColors.BorderHairline),
+                                    modifier = Modifier.clickable { shutterSoundOn = !shutterSoundOn }
+                                ) {
+                                    Text(
+                                        text = if (shutterSoundOn) "셔터음 켜짐" else "셔터음 꺼짐",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (shutterSoundOn) AppColors.Terracotta else AppColors.InkSecondary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                if (sortedRecords.size > 1) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color.White.copy(alpha = 0.94f),
+                                        border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                        modifier = Modifier.clickable { onTogglePlay() }
+                                    ) {
+                                        Text(
+                                            text = if (state.runwayPlaying) "일시정지" else "쇼 재생",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.InkPrimary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
