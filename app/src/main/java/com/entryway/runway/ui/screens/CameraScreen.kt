@@ -451,10 +451,28 @@ fun CameraScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.35f)),
+                                        .background(Color.Black.copy(alpha = 0.48f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    CircularProgressIndicator(color = Color.White)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    ) {
+                                        CircularProgressIndicator(color = Color.White)
+                                        val modelProg = state.cutoutModelProgress
+                                        Text(
+                                            text = if (modelProg != null) {
+                                                "고품질 누끼 AI 최초 1회 다운로드 중… ${(modelProg * 100).toInt()}%"
+                                            } else {
+                                                "BiRefNet 고화질 누끼 따는 중…"
+                                            },
+                                            color = Color.White,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
                                 }
                             }
                         }

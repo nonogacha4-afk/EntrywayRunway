@@ -100,7 +100,9 @@ fun CalendarScreen(
     onDeleteViaDropZone: (Int) -> Unit,
     onUndo: () -> Unit,
     onCheckUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit
+    onInstallUpdate: () -> Unit,
+    onToggleStickerBorder: () -> Unit,
+    onPreDownloadCutoutModel: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val season = state.currentSeason
@@ -625,6 +627,122 @@ fun CalendarScreen(
                                     color = AppColors.InkSecondary,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                 )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = AppColors.CardBg,
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "고품질 누끼 설정 (BiRefNet Lite)",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.InkPrimary
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "종이 스티커 흰 테두리",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AppColors.InkPrimary
+                                        )
+                                        Text(
+                                            text = "누끼 외곽에 둥근 크림화이트 컷라인 추가",
+                                            fontSize = 10.5.sp,
+                                            color = AppColors.InkSecondary
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (state.stickerBorderEnabled) AppColors.Terracotta else AppColors.MutedSurface,
+                                        modifier = Modifier.clickable { onToggleStickerBorder() }
+                                    ) {
+                                        Text(
+                                            text = if (state.stickerBorderEnabled) "ON" else "OFF",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (state.stickerBorderEnabled) Color.White else AppColors.InkSecondary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "누끼 AI 엔진 (약 109MB)",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AppColors.InkPrimary
+                                        )
+                                        Text(
+                                            text = when {
+                                                state.cutoutModelProgress != null ->
+                                                    "내려받는 중… ${(state.cutoutModelProgress * 100).roundToInt()}%"
+                                                state.isCutoutModelReady -> "기기 저장 완료 · 바로 사용 가능"
+                                                else -> "최초 1회 다운로드 후 오프라인 실행"
+                                            },
+                                            fontSize = 10.5.sp,
+                                            color = if (state.isCutoutModelReady) AppColors.Terracotta else AppColors.InkSecondary
+                                        )
+                                    }
+                                    if (!state.isCutoutModelReady && state.cutoutModelProgress == null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = AppColors.AccentSoft,
+                                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                            modifier = Modifier.clickable { onPreDownloadCutoutModel() }
+                                        ) {
+                                            Text(
+                                                text = "미리 받기",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AppColors.Terracotta,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    } else if (state.isCutoutModelReady) {
+                                        Text(
+                                            text = "준비됨 ✓",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.Terracotta
+                                        )
+                                    }
+                                }
+
+                                state.cutoutModelProgress?.let { prog ->
+                                    LinearProgressIndicator(
+                                        progress = { prog },
+                                        color = AppColors.Terracotta,
+                                        trackColor = AppColors.MutedSurface,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                state.cutoutModelError?.let { err ->
+                                    Text(
+                                        text = err,
+                                        fontSize = 11.sp,
+                                        color = AppColors.DangerRed
+                                    )
+                                }
                             }
                         }
 

@@ -101,7 +101,9 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onDeleteViaDropZone = viewModel::deleteDayWithUndo,
                     onUndo = viewModel::undoCalendarAction,
                     onCheckUpdate = { viewModel.checkForAppUpdate(silent = false) },
-                    onInstallUpdate = viewModel::downloadAndInstallUpdate
+                    onInstallUpdate = viewModel::downloadAndInstallUpdate,
+                    onToggleStickerBorder = viewModel::toggleStickerBorder,
+                    onPreDownloadCutoutModel = viewModel::preDownloadCutoutModel
                 )
                 MainTab.CAMERA -> CameraScreen(
                     state = state,

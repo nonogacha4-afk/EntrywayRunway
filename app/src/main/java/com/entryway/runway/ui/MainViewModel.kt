@@ -136,6 +136,11 @@ data class MainUiState(
     val runwaySlideIdx: Int = 0,
     val runwayPlaying: Boolean = true,
     val runwayToast: String? = null,
+    // Cutout Engine (BiRefNet Lite ONNX + Paper Sticker Border)
+    val stickerBorderEnabled: Boolean = true,
+    val isCutoutModelReady: Boolean = false,
+    val cutoutModelProgress: Float? = null,
+    val cutoutModelError: String? = null,
     // In-App Updater
     val currentAppVersion: String = BuildConfig.VERSION_NAME,
     val updateState: UpdateUiState = UpdateUiState.Idle
@@ -200,7 +205,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         MainUiState(
             datePresets = defaultPresets,
             dateStart = today.minusDays(6),
-            dateEnd = today
+            dateEnd = today,
+            isCutoutModelReady = SubjectCutoutEngine.isModelDownloaded(application)
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -432,12 +438,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val newRecord: OutfitRecord = if (forceOriginal) {
                 OutfitRecord(targetDay, nowTime, SaveType.ORIGINAL, originalPath = origPath)
             } else {
-                val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(bmp)
+                val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(
+                    context = getApplication(),
+                    source = bmp,
+                    addStickerBorder = _uiState.value.stickerBorderEnabled,
+                    onModelProgress = { prog ->
+                        _uiState.update {
+                            it.copy(
+                                cutoutModelProgress = if (prog < 1f) prog else null,
+                                isCutoutModelReady = prog >= 1f
+                            )
+                        }
+                    }
+                )
                 if (cutoutRes.isFailure) {
+                    val reason = cutoutRes.exceptionOrNull()?.message
                     _uiState.update {
                         it.copy(
                             isCapturingCutout = false,
-                            captureCutoutError = "기기 내 누끼 분리에 실패했어요. 원본으로 저장할까요?"
+                            cutoutModelProgress = null,
+                            captureCutoutError = reason?.let { r -> "$r\n원본으로 저장할까요?" }
+                                ?: "기기 내 누끼 분리에 실패했어요. 원본으로 저장할까요?"
                         )
                     }
                     return@launch
@@ -630,7 +651,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val day = targetDate.dayOfMonth
         val bmp = scanner.loadBitmapFromUri(Uri.parse(cand.contentUri)) ?: return null
         val origPath = repository.saveOriginalBitmap(bmp, "imp_$day")
-        val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(bmp)
+        val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(
+            context = getApplication(),
+            source = bmp,
+            addStickerBorder = _uiState.value.stickerBorderEnabled,
+            onModelProgress = { prog ->
+                _uiState.update {
+                    it.copy(
+                        cutoutModelProgress = if (prog < 1f) prog else null,
+                        isCutoutModelReady = prog >= 1f
+                    )
+                }
+            }
+        )
         if (cutoutRes.isFailure) {
             val saveOriginal = askUserOnFailure(cand, targetDate, completedChips)
             return if (saveOriginal) {
@@ -747,6 +780,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
     // IN-APP UPDATER
     // ==========================================
+
+    fun toggleStickerBorder() {
+        _uiState.update { it.copy(stickerBorderEnabled = !it.stickerBorderEnabled) }
+    }
+
+    fun preDownloadCutoutModel() {
+        val st = _uiState.value
+        if (st.cutoutModelProgress != null) return
+        if (SubjectCutoutEngine.isModelDownloaded(getApplication())) {
+            _uiState.update { it.copy(isCutoutModelReady = true, cutoutModelProgress = null, cutoutModelError = null) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(cutoutModelProgress = 0f, cutoutModelError = null) }
+            runCatching {
+                SubjectCutoutEngine.ensureModelDownloaded(getApplication()) { prog ->
+                    _uiState.update {
+                        it.copy(
+                            cutoutModelProgress = if (prog < 1f) prog else null,
+                            isCutoutModelReady = prog >= 1f
+                        )
+                    }
+                }
+            }.onSuccess {
+                _uiState.update { it.copy(isCutoutModelReady = true, cutoutModelProgress = null, cutoutModelError = null) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        cutoutModelProgress = null,
+                        cutoutModelError = err.message ?: "누끼 엔진 다운로드에 실패했어요."
+                    )
+                }
+            }
+        }
+    }
 
     fun checkForAppUpdate(silent: Boolean = false) {
         viewModelScope.launch {

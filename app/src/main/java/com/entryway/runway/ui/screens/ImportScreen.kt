@@ -788,12 +788,19 @@ fun ImportScreen(
                                     color = AppColors.InkPrimary
                                 )
                                 Text(
-                                    text = "${phase.current.dateLabel} ${phase.current.timeLabel} · 기기 안에서 배경을 덜어내고 있어요",
+                                    text = if (state.cutoutModelProgress != null) {
+                                        "고품질 누끼 엔진(109MB) 최초 1회 다운로드 중… ${(state.cutoutModelProgress * 100).toInt()}%"
+                                    } else {
+                                        "${phase.current.dateLabel} ${phase.current.timeLabel} · BiRefNet 고화질 누끼를 따고 있어요"
+                                    },
                                     fontSize = 12.sp,
                                     color = AppColors.InkSecondary
                                 )
                                 LinearProgressIndicator(
-                                    progress = { (phase.index + 1f) / phase.total.coerceAtLeast(1) },
+                                    progress = {
+                                        state.cutoutModelProgress
+                                            ?: ((phase.index + 1f) / phase.total.coerceAtLeast(1))
+                                    },
                                     color = AppColors.Terracotta,
                                     trackColor = AppColors.MutedSurface,
                                     modifier = Modifier.fillMaxWidth()
