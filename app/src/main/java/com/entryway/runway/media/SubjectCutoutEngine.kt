@@ -13,6 +13,14 @@ import android.graphics.Paint
 import android.graphics.Path
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.ByteBufferExtractor
+import com.google.mediapipe.framework.image.MPImage
+import com.google.mediapipe.tasks.components.containers.NormalizedKeypoint
+import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.vision.interactivesegmenter.InteractiveSegmenter
+import com.google.mediapipe.tasks.vision.interactivesegmenter.InteractiveSegmenterOptions
+import com.google.mediapipe.tasks.vision.interactivesegmenter.Stroke
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
@@ -23,11 +31,13 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -43,6 +53,149 @@ data class ManualEraseStroke(
     val radiusFraction: Float             // relative to min(width, height)
 )
 
+enum class SmartStrokeMode {
+    POSITIVE,
+    NEGATIVE
+}
+
+data class SmartTouchStroke(
+    val mode: SmartStrokeMode,
+    val points: List<Pair<Float, Float>> // normalized (0f..1f, 0f..1f)
+)
+
+data class DetectedSubjectItem(
+    val index: Int,
+    val previewBitmap: Bitmap,
+    val confidenceMask: FloatArray,
+    val startX: Int,
+    val startY: Int,
+    val width: Int,
+    val height: Int
+)
+
+/**
+ * Reusable interactive MagicTouch session for one image:
+ * runs encoder once via `setImage()` and lightweight decoder per touch/stroke.
+ */
+class InteractiveCutoutSession(
+    private val segmenter: InteractiveSegmenter,
+    val workingBitmap: Bitmap
+) : AutoCloseable {
+    private val mutex = Mutex()
+
+    suspend fun segmentMask(strokes: List<SmartTouchStroke>): Result<FloatArray> = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            runCatching {
+                val mpStrokes = strokes.mapNotNull { stroke ->
+                    if (stroke.points.isEmpty()) return@mapNotNull null
+                    Stroke.builder()
+                        .setBrushMode(
+                            if (stroke.mode == SmartStrokeMode.POSITIVE) Stroke.BrushMode.POSITIVE
+                            else Stroke.BrushMode.NEGATIVE
+                        )
+                        .setPoints(
+                            stroke.points.map { pt ->
+                                NormalizedKeypoint.create(pt.first.coerceIn(0f, 1f), pt.second.coerceIn(0f, 1f))
+                            }
+                        )
+                        .setCompleted(true)
+                        .build()
+                }
+                if (mpStrokes.isEmpty()) {
+                    throw IllegalArgumentException("터치나 선 표시가 비어 있어요.")
+                }
+
+                val mpMask = segmenter.segment(mpStrokes)
+                try {
+                    extractMpMaskMatte(mpMask, workingBitmap.width, workingBitmap.height)
+                } finally {
+                    runCatching { mpMask.close() }
+                }
+            }
+        }
+    }
+
+    override fun close() {
+        runCatching { segmenter.close() }
+    }
+
+    private fun extractMpMaskMatte(mpMask: MPImage, targetW: Int, targetH: Int): FloatArray {
+        val mw = mpMask.width.coerceAtLeast(1)
+        val mh = mpMask.height.coerceAtLeast(1)
+        val maskTotal = mw * mh
+        val buf = ByteBufferExtractor.extract(mpMask).duplicate().order(ByteOrder.nativeOrder())
+        buf.rewind()
+        val format = mpMask.containedImageProperties.firstOrNull()?.imageFormat ?: MPImage.IMAGE_FORMAT_UNKNOWN
+        val rem = buf.remaining()
+
+        val rawMatte = FloatArray(maskTotal)
+        if (format == MPImage.IMAGE_FORMAT_VEC32F1 || (rem >= maskTotal * 4 && format != MPImage.IMAGE_FORMAT_RGBA)) {
+            val fb = buf.asFloatBuffer()
+            val n = min(maskTotal, fb.remaining())
+            for (i in 0 until n) {
+                rawMatte[i] = fb.get(i).coerceIn(0f, 1f)
+            }
+        } else if (rem >= maskTotal * 4) {
+            for (i in 0 until maskTotal) {
+                val r = buf.get().toInt() and 0xFF
+                buf.get()
+                buf.get()
+                val a = buf.get().toInt() and 0xFF
+                val v = max(r, a)
+                rawMatte[i] = (v / 255f).coerceIn(0f, 1f)
+            }
+        } else {
+            val n = min(maskTotal, rem)
+            var maxByte = 0
+            val rawBytes = IntArray(n)
+            for (i in 0 until n) {
+                val b = buf.get().toInt() and 0xFF
+                rawBytes[i] = b
+                if (b > maxByte) maxByte = b
+            }
+            if (maxByte <= 1) {
+                for (i in 0 until n) {
+                    rawMatte[i] = if (rawBytes[i] > 0) 1f else 0f
+                }
+            } else {
+                for (i in 0 until n) {
+                    rawMatte[i] = (rawBytes[i] / 255f).coerceIn(0f, 1f)
+                }
+            }
+        }
+
+        if (mw == targetW && mh == targetH) {
+            return rawMatte
+        }
+
+        val out = FloatArray(targetW * targetH)
+        val sxScale = (mw - 1).toFloat() / max(1, targetW - 1)
+        val syScale = (mh - 1).toFloat() / max(1, targetH - 1)
+        for (y in 0 until targetH) {
+            val sy = y * syScale
+            val y0 = sy.toInt().coerceIn(0, mh - 1)
+            val y1 = min(y0 + 1, mh - 1)
+            val wy = sy - y0
+            val row0 = y0 * mw
+            val row1 = y1 * mw
+            for (x in 0 until targetW) {
+                val sx = x * sxScale
+                val x0 = sx.toInt().coerceIn(0, mw - 1)
+                val x1 = min(x0 + 1, mw - 1)
+                val wx = sx - x0
+                val p00 = rawMatte[row0 + x0]
+                val p10 = rawMatte[row0 + x1]
+                val p01 = rawMatte[row1 + x0]
+                val p11 = rawMatte[row1 + x1]
+                val top = p00 + (p10 - p00) * wx
+                val bottom = p01 + (p11 - p01) * wx
+                out[y * targetW + x] = (top + (bottom - top) * wy).coerceIn(0f, 1f)
+            }
+        }
+        return out
+    }
+}
+
 /**
  * Memory-safe on-device foreground matting engine supporting:
  * - QUALITY (`CutoutMode.QUALITY`): BRIA RMBG-1.4 INT8 ONNX (~42.3 MB)
@@ -56,6 +209,11 @@ object SubjectCutoutEngine {
     private const val MODEL_FILE_NAME = "rmbg_1_4_quantized.onnx"
     private const val LEGACY_BIREFNET_FILE = "birefnet_lite_fp16.onnx"
     private const val MIN_VALID_MODEL_BYTES = 35_000_000L
+
+    private const val INTERACTIVE_MODEL_URL =
+        "https://huggingface.co/litert-community/MediaPipe-InteractiveSegmenter-MagicTouch/resolve/main/interactive_segmentation.task"
+    private const val INTERACTIVE_MODEL_FILE_NAME = "interactive_segmentation.task"
+    private const val MIN_VALID_INTERACTIVE_MODEL_BYTES = 20_000_000L
 
     private const val MODEL_INPUT_SIZE = 1024
     private const val MAX_OUTPUT_DIMENSION = 1080
@@ -79,6 +237,14 @@ object SubjectCutoutEngine {
         return file.exists() && file.length() >= MIN_VALID_MODEL_BYTES
     }
 
+    fun interactiveModelFile(context: Context): File =
+        File(File(context.filesDir, MODEL_DIR), INTERACTIVE_MODEL_FILE_NAME)
+
+    fun isInteractiveModelDownloaded(context: Context): Boolean {
+        val file = interactiveModelFile(context)
+        return file.exists() && file.length() >= MIN_VALID_INTERACTIVE_MODEL_BYTES
+    }
+
     suspend fun ensureModelDownloaded(
         context: Context,
         onProgress: (Float) -> Unit = {}
@@ -89,62 +255,92 @@ object SubjectCutoutEngine {
             File(modelsDir, LEGACY_BIREFNET_FILE).takeIf { it.exists() }?.delete()
             File(modelsDir, "$LEGACY_BIREFNET_FILE.part").takeIf { it.exists() }?.delete()
 
-            val target = modelFile(context)
-            if (target.exists() && target.length() >= MIN_VALID_MODEL_BYTES) {
-                onProgress(1f)
-                return@withLock target
-            }
+            downloadFileWithProgress(
+                url = MODEL_URL,
+                target = modelFile(context),
+                minBytes = MIN_VALID_MODEL_BYTES,
+                label = "RMBG-1.4",
+                onProgress = onProgress
+            )
+        }
+    }
 
-            modelsDir.mkdirs()
-            val partFile = File(modelsDir, "$MODEL_FILE_NAME.part")
-            if (partFile.exists()) {
-                partFile.delete()
-            }
+    suspend fun ensureInteractiveModelDownloaded(
+        context: Context,
+        onProgress: (Float) -> Unit = {}
+    ): File = withContext(Dispatchers.IO) {
+        downloadMutex.withLock {
+            downloadFileWithProgress(
+                url = INTERACTIVE_MODEL_URL,
+                target = interactiveModelFile(context),
+                minBytes = MIN_VALID_INTERACTIVE_MODEL_BYTES,
+                label = "MagicTouch",
+                onProgress = onProgress
+            )
+        }
+    }
 
-            onProgress(0f)
-            val conn = openFollowingRedirects(MODEL_URL)
-            try {
-                val contentLength = conn.contentLengthLong
-                var downloaded = 0L
-                var lastReported = -1f
+    private fun downloadFileWithProgress(
+        url: String,
+        target: File,
+        minBytes: Long,
+        label: String,
+        onProgress: (Float) -> Unit
+    ): File {
+        if (target.exists() && target.length() >= minBytes) {
+            onProgress(1f)
+            return target
+        }
 
-                BufferedInputStream(conn.inputStream, 64 * 1024).use { input ->
-                    FileOutputStream(partFile).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            if (contentLength > 0L) {
-                                val progress = (downloaded.toFloat() / contentLength.toFloat()).coerceIn(0f, 0.99f)
-                                if (progress - lastReported >= 0.015f) {
-                                    lastReported = progress
-                                    onProgress(progress)
-                                }
+        target.parentFile?.mkdirs()
+        val partFile = File(target.parentFile, "${target.name}.part")
+        if (partFile.exists()) {
+            partFile.delete()
+        }
+
+        onProgress(0f)
+        val conn = openFollowingRedirects(url)
+        try {
+            val contentLength = conn.contentLengthLong
+            var downloaded = 0L
+            var lastReported = -1f
+
+            BufferedInputStream(conn.inputStream, 64 * 1024).use { input ->
+                FileOutputStream(partFile).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        if (contentLength > 0L) {
+                            val progress = (downloaded.toFloat() / contentLength.toFloat()).coerceIn(0f, 0.99f)
+                            if (progress - lastReported >= 0.015f) {
+                                lastReported = progress
+                                onProgress(progress)
                             }
                         }
-                        output.fd.sync()
                     }
+                    output.fd.sync()
                 }
-            } finally {
-                conn.disconnect()
             }
-
-            if (!partFile.exists() || partFile.length() < MIN_VALID_MODEL_BYTES) {
-                partFile.delete()
-                throw IllegalStateException("RMBG-1.4 모델 다운로드가 불완전합니다.")
-            }
-            if (target.exists()) {
-                target.delete()
-            }
-            if (!partFile.renameTo(target)) {
-                partFile.copyTo(target, overwrite = true)
-                partFile.delete()
-            }
-            onProgress(1f)
-            target
+        } finally {
+            conn.disconnect()
         }
+
+        if (!partFile.exists() || partFile.length() < minBytes) {
+            partFile.delete()
+            throw IllegalStateException("$label 모델 다운로드가 불완전합니다.")
+        }
+        if (target.exists()) {
+            target.delete()
+        }
+        if (!partFile.renameTo(target)) {
+            partFile.copyTo(target, overwrite = true)
+            partFile.delete()
+        }
+        onProgress(1f)
+        return target
     }
 
     suspend fun extractForegroundCutout(
@@ -806,6 +1002,167 @@ object SubjectCutoutEngine {
             }
 
             Bitmap.createBitmap(croppedPixels, cropW, cropH, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    /**
+     * Opens a stateful MediaPipe InteractiveSegmenter session for tap/stroke cutout refinement.
+     */
+    suspend fun openInteractiveSession(
+        context: Context,
+        source: Bitmap,
+        onModelProgress: (Float) -> Unit = {}
+    ): Result<InteractiveCutoutSession> = withContext(Dispatchers.Default) {
+        runCatching {
+            val modelFile = ensureInteractiveModelDownloaded(context, onModelProgress)
+            val scaled = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            val working = if (scaled.config == Bitmap.Config.ARGB_8888) {
+                scaled
+            } else {
+                scaled.copy(Bitmap.Config.ARGB_8888, false).also {
+                    if (scaled !== source && !scaled.isRecycled) scaled.recycle()
+                }
+            }
+
+            val mappedBuffer = withContext(Dispatchers.IO) {
+                FileInputStream(modelFile).channel.use { ch ->
+                    ch.map(FileChannel.MapMode.READ_ONLY, 0L, modelFile.length())
+                }
+            }
+            val baseOptions = BaseOptions.builder()
+                .setModelAssetBuffer(mappedBuffer)
+                .build()
+            val options = InteractiveSegmenterOptions.builder()
+                .setBaseOptions(baseOptions)
+                .build()
+            val segmenter = InteractiveSegmenter.createFromOptions(context, options)
+            try {
+                segmenter.setImage(BitmapImageBuilder(working).build())
+                InteractiveCutoutSession(segmenter = segmenter, workingBitmap = working)
+            } catch (t: Throwable) {
+                runCatching { segmenter.close() }
+                throw t
+            }
+        }
+    }
+
+    suspend fun buildCutoutFromMatte(
+        source: Bitmap,
+        matte: FloatArray,
+        matteW: Int,
+        matteH: Int,
+        addStickerBorder: Boolean
+    ): Result<Bitmap> = withContext(Dispatchers.Default) {
+        runCatching {
+            val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            buildCutoutBitmap(
+                source = working,
+                matte = matte,
+                matteW = matteW,
+                matteH = matteH,
+                addStickerBorder = addStickerBorder,
+                refinePass = false
+            )
+        }
+    }
+
+    /**
+     * Uses Google ML Kit Subject Segmentation multiple-subjects mode to isolate individual people/objects.
+     */
+    suspend fun detectMultipleSubjects(
+        context: Context,
+        source: Bitmap
+    ): Result<List<DetectedSubjectItem>> = withContext(Dispatchers.Default) {
+        runCatching {
+            val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            val subjectResultOptions = SubjectSegmenterOptions.SubjectResultOptions.Builder()
+                .enableSubjectBitmap()
+                .enableConfidenceMask()
+                .build()
+            val options = SubjectSegmenterOptions.Builder()
+                .enableMultipleSubjects(subjectResultOptions)
+                .build()
+            val segmenter = SubjectSegmentation.getClient(options)
+            try {
+                runCatching {
+                    val installClient = ModuleInstall.getClient(context)
+                    val avail = installClient.areModulesAvailable(segmenter).await()
+                    if (!avail.areModulesAvailable()) {
+                        installClient.installModules(
+                            ModuleInstallRequest.newBuilder().addApi(segmenter).build()
+                        ).await()
+                    }
+                }
+                val result = segmenter.process(InputImage.fromBitmap(working, 0)).await()
+                val items = result.subjects.mapIndexedNotNull { idx, subj ->
+                    val preview = subj.bitmap ?: return@mapIndexedNotNull null
+                    val maskBuf = subj.confidenceMask ?: return@mapIndexedNotNull null
+                    val sw = subj.width.coerceAtLeast(1)
+                    val sh = subj.height.coerceAtLeast(1)
+                    val total = sw * sh
+                    val mask = FloatArray(total)
+                    maskBuf.rewind()
+                    val count = min(total, maskBuf.remaining())
+                    for (i in 0 until count) {
+                        mask[i] = maskBuf.get().coerceIn(0f, 1f)
+                    }
+                    DetectedSubjectItem(
+                        index = idx,
+                        previewBitmap = preview,
+                        confidenceMask = mask,
+                        startX = subj.startX,
+                        startY = subj.startY,
+                        width = sw,
+                        height = sh
+                    )
+                }.sortedByDescending { it.width * it.height }
+                items
+            } finally {
+                segmenter.close()
+            }
+        }
+    }
+
+    suspend fun buildCutoutFromSelectedSubjects(
+        source: Bitmap,
+        subjects: List<DetectedSubjectItem>,
+        selectedIndices: Set<Int>,
+        addStickerBorder: Boolean
+    ): Result<Bitmap> = withContext(Dispatchers.Default) {
+        runCatching {
+            val chosen = subjects.filter { it.index in selectedIndices }
+            if (chosen.isEmpty()) {
+                throw IllegalArgumentException("최소 1개의 피사체를 선택해 주세요.")
+            }
+            val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            val w = working.width
+            val h = working.height
+            val combinedMatte = FloatArray(w * h)
+            for (subj in chosen) {
+                for (sy in 0 until subj.height) {
+                    val dy = subj.startY + sy
+                    if (dy !in 0 until h) continue
+                    val srcRow = sy * subj.width
+                    val dstRow = dy * w
+                    for (sx in 0 until subj.width) {
+                        val dx = subj.startX + sx
+                        if (dx !in 0 until w) continue
+                        val prob = subj.confidenceMask[srcRow + sx]
+                        val dstIdx = dstRow + dx
+                        if (prob > combinedMatte[dstIdx]) {
+                            combinedMatte[dstIdx] = prob
+                        }
+                    }
+                }
+            }
+            buildCutoutBitmap(
+                source = working,
+                matte = combinedMatte,
+                matteW = w,
+                matteH = h,
+                addStickerBorder = addStickerBorder,
+                refinePass = false
+            )
         }
     }
 }

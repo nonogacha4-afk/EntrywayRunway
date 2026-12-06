@@ -31,8 +31,11 @@ import com.entryway.runway.data.seasonForYearMonth
 import com.entryway.runway.domain.ClassifiedImportResult
 import com.entryway.runway.domain.ImportClassifier
 import com.entryway.runway.media.CutoutMode
+import com.entryway.runway.media.DetectedSubjectItem
 import com.entryway.runway.media.GalleryScanner
+import com.entryway.runway.media.InteractiveCutoutSession
 import com.entryway.runway.media.ManualEraseStroke
+import com.entryway.runway.media.SmartTouchStroke
 import com.entryway.runway.media.SubjectCutoutEngine
 import com.entryway.runway.ui.components.resolveDrawableId
 import kotlinx.coroutines.Dispatchers
@@ -81,7 +84,8 @@ sealed interface BatchPhase {
 data class CutoutEditTarget(
     val yearMonth: YearMonth,
     val day: Int,
-    val bitmap: Bitmap,
+    val originalBitmap: Bitmap,
+    val cutoutBitmap: Bitmap,
     val fromImportBatch: Boolean
 )
 
@@ -134,9 +138,16 @@ data class MainUiState(
     val bgCutoutFailedOriginalPath: String? = null,
     val bgCutoutFailedTimeLabel: String? = null,
     val bgCutoutErrorMessage: String? = null,
-    // Manual Brush Cutout Editor
+    // Smart / Manual Cutout Editor
     val editingCutoutTarget: CutoutEditTarget? = null,
     val isApplyingManualErase: Boolean = false,
+    val aiEditModelProgress: Float? = null,
+    val aiPreviewMatte: FloatArray? = null,
+    val aiPreviewWidth: Int = 0,
+    val aiPreviewHeight: Int = 0,
+    val isRunningAiTouch: Boolean = false,
+    val detectedSubjects: List<DetectedSubjectItem> = emptyList(),
+    val isDetectingSubjects: Boolean = false,
     // Import
     val hasGalleryPermission: Boolean = false,
     val datePresets: List<ImportDatePreset> = emptyList(),
@@ -239,6 +250,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var undoSelectedDay: Int = today.dayOfMonth
     private var toastJob: Job? = null
     private var runwayJob: Job? = null
+    private var smartTouchJob: Job? = null
+    private var interactiveSession: InteractiveCutoutSession? = null
     private var failureContinuation: ((Boolean) -> Unit)? = null
 
     init {
@@ -837,11 +850,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openCutoutBrushEditor(yearMonth: YearMonth, day: Int, fromImportBatch: Boolean = false) {
         val monthKey = yearMonth.toString()
         val rec = _uiState.value.recordsByMonth[monthKey]?.get(day) ?: return
-        val sourcePath = rec.cutoutPath ?: rec.originalPath ?: return
+        val cutoutPath = rec.cutoutPath ?: rec.originalPath ?: return
+        val origPath = rec.originalPath ?: cutoutPath
+
+        smartTouchJob?.cancel()
+        interactiveSession?.close()
+        interactiveSession = null
 
         viewModelScope.launch {
-            val bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(sourcePath) }
-            if (bmp == null) {
+            val (cutoutBmp, originalBmp) = withContext(Dispatchers.IO) {
+                val cBmp = BitmapFactory.decodeFile(cutoutPath)
+                val oBmp = if (origPath == cutoutPath) cBmp else (BitmapFactory.decodeFile(origPath) ?: cBmp)
+                cBmp to oBmp
+            }
+            if (cutoutBmp == null || originalBmp == null) {
                 showCalendarToast("편집할 이미지를 불러오지 못했어요.")
                 return@launch
             }
@@ -850,21 +872,159 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     editingCutoutTarget = CutoutEditTarget(
                         yearMonth = yearMonth,
                         day = day,
-                        bitmap = bmp,
+                        originalBitmap = originalBmp,
+                        cutoutBitmap = cutoutBmp,
                         fromImportBatch = fromImportBatch
                     ),
-                    isApplyingManualErase = false
+                    isApplyingManualErase = false,
+                    aiEditModelProgress = null,
+                    aiPreviewMatte = null,
+                    aiPreviewWidth = 0,
+                    aiPreviewHeight = 0,
+                    isRunningAiTouch = false,
+                    detectedSubjects = emptyList(),
+                    isDetectingSubjects = false
                 )
             }
         }
     }
 
     fun dismissCutoutBrushEditor() {
+        smartTouchJob?.cancel()
+        interactiveSession?.close()
+        interactiveSession = null
         _uiState.update {
             it.copy(
                 editingCutoutTarget = null,
-                isApplyingManualErase = false
+                isApplyingManualErase = false,
+                aiEditModelProgress = null,
+                aiPreviewMatte = null,
+                aiPreviewWidth = 0,
+                aiPreviewHeight = 0,
+                isRunningAiTouch = false,
+                detectedSubjects = emptyList(),
+                isDetectingSubjects = false
             )
+        }
+    }
+
+    fun runSmartAiTouchStrokes(strokes: List<SmartTouchStroke>) {
+        val target = _uiState.value.editingCutoutTarget ?: return
+        smartTouchJob?.cancel()
+        if (strokes.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    aiPreviewMatte = null,
+                    aiPreviewWidth = 0,
+                    aiPreviewHeight = 0,
+                    isRunningAiTouch = false
+                )
+            }
+            return
+        }
+
+        smartTouchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isRunningAiTouch = true) }
+            val session = interactiveSession ?: run {
+                val res = SubjectCutoutEngine.openInteractiveSession(
+                    context = getApplication(),
+                    source = target.originalBitmap,
+                    onModelProgress = { prog ->
+                        _uiState.update { cur ->
+                            cur.copy(aiEditModelProgress = if (prog < 1f) prog else null)
+                        }
+                    }
+                )
+                if (res.isFailure) {
+                    _uiState.update { it.copy(isRunningAiTouch = false, aiEditModelProgress = null) }
+                    showCalendarToast(res.exceptionOrNull()?.message ?: "스마트 AI 모델을 준비하지 못했어요.")
+                    return@launch
+                }
+                res.getOrThrow().also { interactiveSession = it }
+            }
+
+            val maskRes = session.segmentMask(strokes)
+            if (maskRes.isFailure) {
+                _uiState.update { it.copy(isRunningAiTouch = false) }
+                showCalendarToast(maskRes.exceptionOrNull()?.message ?: "AI 경계를 계산하지 못했어요.")
+                return@launch
+            }
+
+            _uiState.update {
+                it.copy(
+                    aiPreviewMatte = maskRes.getOrThrow(),
+                    aiPreviewWidth = session.workingBitmap.width,
+                    aiPreviewHeight = session.workingBitmap.height,
+                    aiEditModelProgress = null,
+                    isRunningAiTouch = false
+                )
+            }
+        }
+    }
+
+    fun applySmartAiCutout() {
+        val st = _uiState.value
+        val target = st.editingCutoutTarget ?: return
+        val matte = st.aiPreviewMatte ?: return
+        val session = interactiveSession ?: return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isApplyingManualErase = true) }
+            val cutoutRes = SubjectCutoutEngine.buildCutoutFromMatte(
+                source = session.workingBitmap,
+                matte = matte,
+                matteW = st.aiPreviewWidth,
+                matteH = st.aiPreviewHeight,
+                addStickerBorder = st.stickerBorderEnabled
+            )
+            if (cutoutRes.isFailure) {
+                _uiState.update { it.copy(isApplyingManualErase = false) }
+                showCalendarToast(cutoutRes.exceptionOrNull()?.message ?: "선택한 피사체로 누끼를 만들지 못했어요.")
+                return@launch
+            }
+            commitEditedCutoutBitmap(target, cutoutRes.getOrThrow(), "AI 터치로 깔끔하게 다시 땄어요!")
+        }
+    }
+
+    fun detectSubjectsForEditor() {
+        val target = _uiState.value.editingCutoutTarget ?: return
+        if (_uiState.value.isDetectingSubjects) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDetectingSubjects = true) }
+            val res = SubjectCutoutEngine.detectMultipleSubjects(
+                context = getApplication(),
+                source = target.originalBitmap
+            )
+            res.onSuccess { items ->
+                _uiState.update { it.copy(detectedSubjects = items, isDetectingSubjects = false) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isDetectingSubjects = false) }
+                showCalendarToast(err.message ?: "피사체를 분리하지 못했어요.")
+            }
+        }
+    }
+
+    fun applySelectedSubjectsCutout(selectedIndices: Set<Int>) {
+        val st = _uiState.value
+        val target = st.editingCutoutTarget ?: return
+        val subjects = st.detectedSubjects
+        if (subjects.isEmpty() || selectedIndices.isEmpty()) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isApplyingManualErase = true) }
+            val cutoutRes = SubjectCutoutEngine.buildCutoutFromSelectedSubjects(
+                source = target.originalBitmap,
+                subjects = subjects,
+                selectedIndices = selectedIndices,
+                addStickerBorder = st.stickerBorderEnabled
+            )
+            if (cutoutRes.isFailure) {
+                _uiState.update { it.copy(isApplyingManualErase = false) }
+                showCalendarToast(cutoutRes.exceptionOrNull()?.message ?: "선택한 피사체로 저장하지 못했어요.")
+                return@launch
+            }
+            commitEditedCutoutBitmap(target, cutoutRes.getOrThrow(), "선택한 피사체만 깔끔하게 남겼어요!")
         }
     }
 
@@ -877,59 +1037,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _uiState.update { it.copy(isApplyingManualErase = true) }
-            val eraseRes = SubjectCutoutEngine.applyManualEraseStrokes(target.bitmap, strokes)
+            val eraseRes = SubjectCutoutEngine.applyManualEraseStrokes(target.cutoutBitmap, strokes)
             if (eraseRes.isFailure) {
                 _uiState.update { it.copy(isApplyingManualErase = false) }
                 showCalendarToast(eraseRes.exceptionOrNull()?.message ?: "표시한 부분을 지우지 못했어요.")
                 return@launch
             }
-
-            val monthKey = target.yearMonth.toString()
-            val cur = _uiState.value
-            val existingRec = cur.recordsByMonth[monthKey]?.get(target.day)
-            if (existingRec == null) {
-                _uiState.update {
-                    it.copy(editingCutoutTarget = null, isApplyingManualErase = false)
-                }
-                return@launch
-            }
-
-            undoRecordsSnapshot = cur.recordsByMonth
-            undoSelectedDay = cur.selectedDay
-
-            val newCutoutPath = repository.saveCutoutBitmap(eraseRes.getOrThrow(), "edit_${monthKey}_${target.day}")
-            val updatedRec = existingRec.copy(saveType = SaveType.CUTOUT, cutoutPath = newCutoutPath)
-            val updatedDayMap = cur.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(target.day, updatedRec) }
-            val updatedAll = cur.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
-            repository.persistAll(updatedAll)
-
-            val targetDate = target.yearMonth.atDay(target.day)
-            val updatedBatchPhase = if (target.fromImportBatch && cur.batchPhase is BatchPhase.Result) {
-                val updatedSaved = cur.batchPhase.saved.map { item ->
-                    if (item.targetDate == targetDate) item.copy(record = updatedRec) else item
-                }
-                cur.batchPhase.copy(saved = updatedSaved)
-            } else {
-                cur.batchPhase
-            }
-
-            _uiState.update {
-                it.copy(
-                    recordsByMonth = updatedAll,
-                    batchPhase = updatedBatchPhase,
-                    selectedDay = if (target.fromImportBatch) it.selectedDay else target.day,
-                    justLandedDay = if (target.fromImportBatch) null else target.day,
-                    canUndo = true,
-                    editingCutoutTarget = null,
-                    isApplyingManualErase = false
-                ).withReclassifiedImport()
-            }
-            showCalendarToast("표시한 부분을 깔끔하게 지웠어요!")
-            if (!target.fromImportBatch) {
-                delay(500)
-                _uiState.update { it.copy(justLandedDay = null) }
-            }
+            commitEditedCutoutBitmap(target, eraseRes.getOrThrow(), "표시한 부분을 깔끔하게 지웠어요!")
         }
+    }
+
+    private suspend fun commitEditedCutoutBitmap(
+        target: CutoutEditTarget,
+        editedBmp: Bitmap,
+        toastMessage: String
+    ) {
+        val monthKey = target.yearMonth.toString()
+        val cur = _uiState.value
+        val existingRec = cur.recordsByMonth[monthKey]?.get(target.day)
+        if (existingRec == null) {
+            dismissCutoutBrushEditor()
+            return
+        }
+
+        undoRecordsSnapshot = cur.recordsByMonth
+        undoSelectedDay = cur.selectedDay
+
+        val newCutoutPath = repository.saveCutoutBitmap(editedBmp, "edit_${monthKey}_${target.day}")
+        val updatedRec = existingRec.copy(saveType = SaveType.CUTOUT, cutoutPath = newCutoutPath)
+        val updatedDayMap = cur.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(target.day, updatedRec) }
+        val updatedAll = cur.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
+        repository.persistAll(updatedAll)
+
+        val targetDate = target.yearMonth.atDay(target.day)
+        val updatedBatchPhase = if (target.fromImportBatch && cur.batchPhase is BatchPhase.Result) {
+            val updatedSaved = cur.batchPhase.saved.map { item ->
+                if (item.targetDate == targetDate) item.copy(record = updatedRec) else item
+            }
+            cur.batchPhase.copy(saved = updatedSaved)
+        } else {
+            cur.batchPhase
+        }
+
+        smartTouchJob?.cancel()
+        interactiveSession?.close()
+        interactiveSession = null
+
+        _uiState.update {
+            it.copy(
+                recordsByMonth = updatedAll,
+                batchPhase = updatedBatchPhase,
+                selectedDay = if (target.fromImportBatch) it.selectedDay else target.day,
+                justLandedDay = if (target.fromImportBatch) null else target.day,
+                canUndo = true,
+                editingCutoutTarget = null,
+                isApplyingManualErase = false,
+                aiEditModelProgress = null,
+                aiPreviewMatte = null,
+                aiPreviewWidth = 0,
+                aiPreviewHeight = 0,
+                isRunningAiTouch = false,
+                detectedSubjects = emptyList(),
+                isDetectingSubjects = false
+            ).withReclassifiedImport()
+        }
+        showCalendarToast(toastMessage)
+        if (!target.fromImportBatch) {
+            delay(500)
+            _uiState.update { it.copy(justLandedDay = null) }
+        }
+    }
+
+    override fun onCleared() {
+        smartTouchJob?.cancel()
+        interactiveSession?.close()
+        interactiveSession = null
+        super.onCleared()
     }
 
     // ==========================================

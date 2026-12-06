@@ -749,27 +749,10 @@ fun CalendarScreen(
                                 modifier = Modifier.fillMaxWidth().height(44.dp)
                             ) {
                                 Text(
-                                    text = "필요 없는 부분 직접 지우기 (브러시 누끼)",
+                                    text = "AI 스마트 추가 누끼 (터치 · 피사체 선택)",
                                     color = AppColors.Terracotta,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    actionMenuDay = null
-                                    onRefineDayCutout(menuDay)
-                                },
-                                border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().height(44.dp)
-                            ) {
-                                Text(
-                                    text = "AI로 한 번 더 자동 누끼",
-                                    color = AppColors.InkPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
 

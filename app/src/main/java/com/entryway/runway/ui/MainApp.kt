@@ -162,11 +162,23 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
 
     state.editingCutoutTarget?.let { target ->
         CutoutBrushEditorModal(
-            bitmap = target.bitmap,
+            originalBitmap = target.originalBitmap,
+            cutoutBitmap = target.cutoutBitmap,
             dateLabel = "${target.yearMonth.monthValue}월 ${target.day}일",
             isApplying = state.isApplyingManualErase,
-            onDismiss = viewModel::dismissCutoutBrushEditor,
-            onApply = viewModel::applyManualCutoutErase
+            aiModelProgress = state.aiEditModelProgress,
+            aiPreviewMatte = state.aiPreviewMatte,
+            aiPreviewWidth = state.aiPreviewWidth,
+            aiPreviewHeight = state.aiPreviewHeight,
+            isRunningAiTouch = state.isRunningAiTouch,
+            detectedSubjects = state.detectedSubjects,
+            isDetectingSubjects = state.isDetectingSubjects,
+            onRunAiTouchStrokes = viewModel::runSmartAiTouchStrokes,
+            onApplyAiMatte = viewModel::applySmartAiCutout,
+            onDetectSubjects = viewModel::detectSubjectsForEditor,
+            onApplySelectedSubjects = viewModel::applySelectedSubjectsCutout,
+            onApplyManualErase = viewModel::applyManualCutoutErase,
+            onDismiss = viewModel::dismissCutoutBrushEditor
         )
     }
 }
