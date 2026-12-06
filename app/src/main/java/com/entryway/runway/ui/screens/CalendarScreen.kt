@@ -1,5 +1,6 @@
 package com.entryway.runway.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -30,11 +31,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -71,6 +74,7 @@ import com.entryway.runway.data.SaveType
 import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
 import com.entryway.runway.ui.MainUiState
+import com.entryway.runway.ui.UpdateUiState
 import com.entryway.runway.ui.components.OutfitRecordVisual
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.theme.AppColors
@@ -94,12 +98,23 @@ fun CalendarScreen(
     onDismissDelete: () -> Unit,
     onMoveOrSwapDay: (Int, Int) -> Unit,
     onDeleteViaDropZone: (Int) -> Unit,
-    onUndo: () -> Unit
+    onUndo: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val season = state.currentSeason
     val records = state.currentRecords
     var showMonthPicker by remember { mutableStateOf(false) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showMonthPicker || showUpdateSheet || state.pendingDeleteDay != null) {
+        when {
+            showUpdateSheet -> showUpdateSheet = false
+            showMonthPicker -> showMonthPicker = false
+            state.pendingDeleteDay != null -> onDismissDelete()
+        }
+    }
 
     val cellBounds = remember { mutableStateMapOf<Int, Rect>() }
     var deleteZoneBounds by remember { mutableStateOf<Rect?>(null) }
@@ -188,19 +203,51 @@ fun CalendarScreen(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = AppColors.CardBg,
-                    border = BorderStroke(1.dp, AppColors.BorderHairline),
-                    modifier = Modifier.clickable { onCycleWeather() }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "${state.weatherType.label} · ${records.size}일",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AppColors.InkSecondary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = AppColors.CardBg,
+                        border = BorderStroke(1.dp, AppColors.BorderHairline),
+                        modifier = Modifier.clickable { onCycleWeather() }
+                    ) {
+                        Text(
+                            text = "${state.weatherType.label} · ${records.size}일",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.InkSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    val hasNewUpdate = state.updateState is UpdateUiState.Available ||
+                        state.updateState is UpdateUiState.ReadyToInstall
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable { showUpdateSheet = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "앱 정보 및 업데이트",
+                            tint = AppColors.InkSecondary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        if (hasNewUpdate) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(AppColors.Terracotta)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -531,6 +578,145 @@ fun CalendarScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // In-App Update & Version Sheet
+        if (showUpdateSheet) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.44f))
+                    .clickable { showUpdateSheet = false },
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = AppColors.BgPaper,
+                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .fillMaxWidth()
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("앱 정보 · 업데이트", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = AppColors.CardBg,
+                                border = BorderStroke(1.dp, AppColors.BorderHairline)
+                            ) {
+                                Text(
+                                    text = "현재 v${state.currentAppVersion}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.InkSecondary,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        when (val u = state.updateState) {
+                            UpdateUiState.Idle -> {
+                                Text(
+                                    text = "새 버전이 올라오면 앱 안에서 바로 내려받아 설치할 수 있어요.",
+                                    fontSize = 12.sp,
+                                    color = AppColors.InkSecondary
+                                )
+                            }
+                            UpdateUiState.Checking -> {
+                                LinearProgressIndicator(
+                                    color = AppColors.Terracotta,
+                                    trackColor = AppColors.MutedSurface,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("최신 버전을 확인하고 있어요…", fontSize = 12.sp, color = AppColors.InkSecondary)
+                            }
+                            UpdateUiState.UpToDate -> {
+                                Text("지금 최신 버전(v${state.currentAppVersion})을 사용 중이에요.", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.InkPrimary)
+                            }
+                            is UpdateUiState.Available -> {
+                                val sizeMb = if (u.release.sizeBytes > 0) "%.1f MB".format(u.release.sizeBytes / (1024f * 1024f)) else ""
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = AppColors.CardBg,
+                                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = "새 버전 v${u.release.latestVersion} 출시 ${if (sizeMb.isNotEmpty()) "($sizeMb)" else ""}",
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AppColors.Terracotta
+                                        )
+                                        Text(
+                                            text = u.release.releaseNotes,
+                                            fontSize = 11.5.sp,
+                                            color = AppColors.InkSecondary
+                                        )
+                                    }
+                                }
+                            }
+                            is UpdateUiState.Downloading -> {
+                                val pct = (u.progress * 100).roundToInt()
+                                LinearProgressIndicator(
+                                    progress = { u.progress },
+                                    color = AppColors.Terracotta,
+                                    trackColor = AppColors.MutedSurface,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("업데이트 파일 내려받는 중… ${pct}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.InkPrimary)
+                            }
+                            is UpdateUiState.ReadyToInstall -> {
+                                Text("다운로드 완료! 설치 화면이 열리지 않으면 아래 설치 버튼을 눌러주세요.", fontSize = 12.sp, color = AppColors.InkPrimary)
+                            }
+                            is UpdateUiState.Error -> {
+                                Text(u.message, fontSize = 12.sp, color = AppColors.DangerRed)
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { showUpdateSheet = false },
+                                border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("닫기", color = AppColors.InkPrimary)
+                            }
+                            val isDownloading = state.updateState is UpdateUiState.Downloading
+                            val canInstall = state.updateState is UpdateUiState.Available || state.updateState is UpdateUiState.ReadyToInstall
+                            Button(
+                                onClick = {
+                                    if (canInstall) onInstallUpdate() else onCheckUpdate()
+                                },
+                                enabled = !isDownloading && state.updateState !is UpdateUiState.Checking,
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
+                                modifier = Modifier.weight(1.4f)
+                            ) {
+                                Text(
+                                    text = when (state.updateState) {
+                                        is UpdateUiState.Available -> "지금 업데이트 설치"
+                                        is UpdateUiState.ReadyToInstall -> "설치 화면 다시 열기"
+                                        is UpdateUiState.Downloading -> "받는 중…"
+                                        UpdateUiState.Checking -> "확인 중…"
+                                        else -> "업데이트 확인"
+                                    },
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }

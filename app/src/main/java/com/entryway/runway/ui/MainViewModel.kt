@@ -10,6 +10,8 @@ import android.graphics.Shader
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.entryway.runway.BuildConfig
+import com.entryway.runway.data.AppUpdater
 import com.entryway.runway.data.BackdropVisual
 import com.entryway.runway.data.DefaultImportWindows
 import com.entryway.runway.data.DefaultRunwayBackdrops
@@ -19,6 +21,7 @@ import com.entryway.runway.data.ImportWindow
 import com.entryway.runway.data.MainTab
 import com.entryway.runway.data.OutfitRecord
 import com.entryway.runway.data.OutfitRepository
+import com.entryway.runway.data.ReleaseInfo
 import com.entryway.runway.data.RunwayMode
 import com.entryway.runway.data.SaveType
 import com.entryway.runway.data.SeasonPreset
@@ -82,6 +85,16 @@ private fun clampYearMonth(ym: YearMonth): YearMonth = when {
     else -> ym
 }
 
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data object UpToDate : UpdateUiState
+    data class Available(val release: ReleaseInfo) : UpdateUiState
+    data class Downloading(val release: ReleaseInfo, val progress: Float) : UpdateUiState
+    data class ReadyToInstall(val release: ReleaseInfo, val apkFile: File) : UpdateUiState
+    data class Error(val message: String) : UpdateUiState
+}
+
 data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
     val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
@@ -122,7 +135,10 @@ data class MainUiState(
     val customBackdropUri: String? = null,
     val runwaySlideIdx: Int = 0,
     val runwayPlaying: Boolean = true,
-    val runwayToast: String? = null
+    val runwayToast: String? = null,
+    // In-App Updater
+    val currentAppVersion: String = BuildConfig.VERSION_NAME,
+    val updateState: UpdateUiState = UpdateUiState.Idle
 ) {
     val currentSeason: SeasonPreset get() = seasonForYearMonth(activeYearMonth)
     val currentMonthKey: String get() = activeYearMonth.toString()
@@ -202,6 +218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 s.copy(recordsByMonth = loaded).withReclassifiedImport()
             }
             refreshGalleryCandidates()
+            checkForAppUpdate(silent = true)
         }
     }
 
@@ -725,6 +742,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             canvas.drawBitmap(actorBmp, null, android.graphics.RectF(left, top, left + targetW, top + targetH), null)
         }
         bmp
+    }
+
+    // ==========================================
+    // IN-APP UPDATER
+    // ==========================================
+
+    fun checkForAppUpdate(silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
+            }
+            val res = AppUpdater.checkLatestRelease(_uiState.value.currentAppVersion)
+            res.onSuccess { release ->
+                if (release != null) {
+                    _uiState.update { it.copy(updateState = UpdateUiState.Available(release)) }
+                } else if (!silent) {
+                    _uiState.update { it.copy(updateState = UpdateUiState.UpToDate) }
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    _uiState.update {
+                        it.copy(updateState = UpdateUiState.Error(err.message ?: "업데이트 확인 중 오류가 발생했어요"))
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val st = _uiState.value
+        val release = when (val u = st.updateState) {
+            is UpdateUiState.Available -> u.release
+            is UpdateUiState.ReadyToInstall -> {
+                AppUpdater.launchApkInstaller(getApplication(), u.apkFile)
+                return
+            }
+            else -> return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(updateState = UpdateUiState.Downloading(release, 0f)) }
+            val dlRes = AppUpdater.downloadApk(getApplication(), release.apkDownloadUrl) { prog ->
+                _uiState.update { cur ->
+                    if (cur.updateState is UpdateUiState.Downloading) {
+                        cur.copy(updateState = UpdateUiState.Downloading(release, prog))
+                    } else cur
+                }
+            }
+            dlRes.onSuccess { apkFile ->
+                _uiState.update { it.copy(updateState = UpdateUiState.ReadyToInstall(release, apkFile)) }
+                AppUpdater.launchApkInstaller(getApplication(), apkFile)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(updateState = UpdateUiState.Error(err.message ?: "APK 다운로드에 실패했어요"))
+                }
+            }
+        }
     }
 
     private fun syncRunwayAutoplay() {

@@ -1,5 +1,6 @@
 package com.entryway.runway.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +47,27 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isCamera = state.activeTab == MainTab.CAMERA
 
+    BackHandler(enabled = state.activeTab != MainTab.CALENDAR) {
+        when (state.activeTab) {
+            MainTab.CAMERA -> {
+                if (state.pendingCapture != null) {
+                    viewModel.dismissCapturePreview()
+                } else {
+                    viewModel.selectTab(MainTab.CALENDAR)
+                }
+            }
+            MainTab.IMPORT -> {
+                if (state.batchPhase is BatchPhase.Result) {
+                    viewModel.closeBatchResultAndGoToCalendar()
+                } else {
+                    viewModel.selectTab(MainTab.CALENDAR)
+                }
+            }
+            MainTab.RUNWAY -> viewModel.selectTab(MainTab.CALENDAR)
+            MainTab.CALENDAR -> Unit
+        }
+    }
+
     Scaffold(
         containerColor = if (isCamera) AppColors.CameraBg else AppColors.BgPaper,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -77,7 +99,9 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onDismissDelete = viewModel::dismissDeleteModal,
                     onMoveOrSwapDay = viewModel::moveOrSwapDay,
                     onDeleteViaDropZone = viewModel::deleteDayWithUndo,
-                    onUndo = viewModel::undoCalendarAction
+                    onUndo = viewModel::undoCalendarAction,
+                    onCheckUpdate = { viewModel.checkForAppUpdate(silent = false) },
+                    onInstallUpdate = viewModel::downloadAndInstallUpdate
                 )
                 MainTab.CAMERA -> CameraScreen(
                     state = state,
