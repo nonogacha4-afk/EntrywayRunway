@@ -16,7 +16,8 @@ class ImportClassifierTest {
         minutesOfDay = mins,
         timeLabel = label,
         dateLabel = date?.let { "${it.monthValue}.${it.dayOfMonth}" } ?: "촬영일시 없음",
-        metaLabel = ""
+        metaLabel = "",
+        contentUri = "content://media/external/images/media/$id"
     )
 
     @Test

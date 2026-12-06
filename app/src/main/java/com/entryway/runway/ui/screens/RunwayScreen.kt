@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -44,9 +43,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.entryway.runway.data.BackdropVisual
 import com.entryway.runway.data.DefaultRunwayBackdrops
-import com.entryway.runway.data.OutfitRecord
 import com.entryway.runway.data.RunwayMode
-import com.entryway.runway.data.SaveType
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.components.OutfitRecordVisual
 import com.entryway.runway.ui.components.rememberDrawableId
@@ -67,8 +64,8 @@ fun RunwayScreen(
 
     val season = state.currentSeason
     val sortedRecords = state.currentRecords.values.sortedBy { it.day }
-    val activeSlide = if (sortedRecords.isNotEmpty()) sortedRecords[state.runwaySlideIdx % sortedRecords.size]
-    else OutfitRecord(6, "08:15", SaveType.CUTOUT, "sample_outfit_1")
+    val growthLineup = state.growthLineup()
+    val activeSlide = sortedRecords.getOrNull(state.runwaySlideIdx % sortedRecords.size.coerceAtLeast(1))
 
     val selectedBackdrop = DefaultRunwayBackdrops.find { it.id == state.runwayBackdropId }
         ?: DefaultRunwayBackdrops.first()
@@ -138,7 +135,6 @@ fun RunwayScreen(
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(16.dp))
                 ) {
-                    // Backdrop layer
                     when (val vis = selectedBackdrop.visual) {
                         is BackdropVisual.DrawableBg -> {
                             val bgId = rememberDrawableId(vis.drawableName)
@@ -169,7 +165,7 @@ fun RunwayScreen(
                         }
                     }
 
-                    // Actors on floor baseline
+                    // Actors on floor baseline (real saved records only)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -177,49 +173,73 @@ fun RunwayScreen(
                         contentAlignment = Alignment.BottomCenter
                     ) {
                         if (state.runwayMode == RunwayMode.WEEK) {
-                            OutfitRecordVisual(
-                                record = activeSlide,
-                                contentDescription = "주간 런웨이 코디",
-                                modifier = Modifier.fillMaxHeight(0.86f)
-                            )
+                            if (activeSlide != null) {
+                                OutfitRecordVisual(
+                                    record = activeSlide,
+                                    contentDescription = "주간 런웨이 코디",
+                                    modifier = Modifier.fillMaxHeight(0.86f)
+                                )
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                    modifier = Modifier.align(Alignment.Center)
+                                ) {
+                                    Text(
+                                        text = "저장된 코디가 아직 없어요 · 촬영하거나 채워보세요",
+                                        fontSize = 11.5.sp,
+                                        color = AppColors.InkSecondary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                         } else {
-                            val heights = listOf(0.38f, 0.45f, 0.52f, 0.59f, 0.67f)
-                            val years = listOf("22", "23", "24", "25", "26")
-                            val lineup = listOf(
-                                OutfitRecord(1, "08:00", SaveType.CUTOUT, "sample_outfit_3"),
-                                OutfitRecord(2, "08:00", SaveType.CUTOUT, "sample_outfit_2"),
-                                OutfitRecord(3, "08:00", SaveType.CUTOUT, "sample_outfit_4"),
-                                OutfitRecord(4, "08:00", SaveType.CUTOUT, "sample_outfit_2"),
-                                sortedRecords.lastOrNull() ?: activeSlide
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                lineup.forEachIndexed { idx, rec ->
-                                    Column(
-                                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Bottom
-                                    ) {
-                                        OutfitRecordVisual(
-                                            record = rec,
-                                            modifier = Modifier.fillMaxHeight(heights[idx])
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (idx == 4) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
-                                            border = if (idx == 4) null else BorderStroke(1.dp, AppColors.BorderHairline)
+                            if (growthLineup.isEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                    modifier = Modifier.align(Alignment.Center)
+                                ) {
+                                    Text(
+                                        text = "등원룩이 저장되면 성장 런웨이에 등장해요",
+                                        fontSize = 11.5.sp,
+                                        color = AppColors.InkSecondary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    growthLineup.forEachIndexed { idx, (label, rec) ->
+                                        val isLast = idx == growthLineup.lastIndex
+                                        Column(
+                                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Bottom
                                         ) {
-                                            Text(
-                                                text = years[idx],
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (idx == 4) Color.White else AppColors.InkSecondary,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            OutfitRecordVisual(
+                                                record = rec,
+                                                modifier = Modifier.fillMaxHeight(0.65f)
                                             )
+                                            Spacer(Modifier.height(2.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (isLast) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
+                                                border = if (isLast) null else BorderStroke(1.dp, AppColors.BorderHairline)
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isLast) Color.White else AppColors.InkSecondary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -246,10 +266,12 @@ fun RunwayScreen(
                                 border = BorderStroke(1.dp, AppColors.BorderHairline)
                             ) {
                                 Text(
-                                    text = if (state.runwayMode == RunwayMode.WEEK) {
-                                        "${season.monthNum}월 ${activeSlide.day}일 · ${activeSlide.timeLabel}"
-                                    } else {
-                                        "5년 성장 런웨이 · 22→26"
+                                    text = when {
+                                        state.runwayMode == RunwayMode.WEEK && activeSlide != null ->
+                                            "${season.monthNum}월 ${activeSlide.day}일 · ${activeSlide.timeLabel}"
+                                        state.runwayMode == RunwayMode.WEEK -> "기록 대기 중"
+                                        growthLineup.isNotEmpty() -> "성장 런웨이 · ${growthLineup.size}벌"
+                                        else -> "성장 런웨이 대기 중"
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -258,7 +280,7 @@ fun RunwayScreen(
                                 )
                             }
 
-                            if (state.runwayMode == RunwayMode.WEEK && sortedRecords.isNotEmpty()) {
+                            if (state.runwayMode == RunwayMode.WEEK && sortedRecords.size > 1) {
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = Color.White.copy(alpha = 0.88f),
@@ -283,7 +305,7 @@ fun RunwayScreen(
                             }
                         }
 
-                        if (state.runwayMode == RunwayMode.WEEK) {
+                        if (state.runwayMode == RunwayMode.WEEK && sortedRecords.size > 1) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = Color.White.copy(alpha = 0.94f),
@@ -404,13 +426,23 @@ fun RunwayScreen(
                     .background(AppColors.BgPaper)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
+                val canSave = sortedRecords.isNotEmpty()
                 Button(
                     onClick = onSavePoster,
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
+                    enabled = canSave,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppColors.Terracotta,
+                        disabledContainerColor = Color(0xFFD9D3CA)
+                    ),
                     shape = RoundedCornerShape(13.dp),
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) {
-                    Text("현재 무대 이미지 저장", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "현재 무대 이미지 저장",
+                        color = if (canSave) Color.White else Color(0xFF8C857C),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

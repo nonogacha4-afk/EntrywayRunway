@@ -19,55 +19,75 @@ class OutfitRepository(private val context: Context) {
     private val cutoutsDir = File(context.filesDir, "cutouts").apply { mkdirs() }
     private val originalsDir = File(context.filesDir, "originals").apply { mkdirs() }
 
-    suspend fun loadRecordsBySeason(): Map<SeasonId, Map<Int, OutfitRecord>> = withContext(Dispatchers.IO) {
+    /**
+     * Loads recorded outfits keyed by YearMonth string (e.g. "2026-12").
+     * Automatically drops any legacy mockup records that lack real local files.
+     */
+    suspend fun loadRecordsByMonth(): Map<String, Map<Int, OutfitRecord>> = withContext(Dispatchers.IO) {
         if (!dbFile.exists()) {
-            val seeded = createInitialSeed()
-            persistAll(seeded)
-            return@withContext seeded
+            return@withContext emptyMap()
         }
         try {
             val root = JSONObject(dbFile.readText(Charsets.UTF_8))
-            val result = mutableMapOf<SeasonId, Map<Int, OutfitRecord>>()
-            for (season in SeasonId.entries) {
-                val arr = root.optJSONArray(season.id) ?: JSONArray()
+            val result = mutableMapOf<String, Map<Int, OutfitRecord>>()
+            var cleanedLegacy = false
+
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val monthKey = keys.next()
+                // Ignore legacy non-YYYY-MM season keys ("winter", "spring", etc.)
+                if (!Regex("""\d{4}-\d{2}""").matches(monthKey)) {
+                    cleanedLegacy = true
+                    continue
+                }
+                val arr = root.optJSONArray(monthKey) ?: continue
                 val dayMap = mutableMapOf<Int, OutfitRecord>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
+                    val legacyDrawable = obj.optString("drawableName")
+                    val cutoutPath = obj.optString("cutoutPath").takeIf { it.isNotEmpty() && File(it).exists() }
+                    val originalPath = obj.optString("originalPath").takeIf { it.isNotEmpty() && File(it).exists() }
+                    if (legacyDrawable.startsWith("sample_") || (cutoutPath == null && originalPath == null)) {
+                        cleanedLegacy = true
+                        continue
+                    }
                     val record = OutfitRecord(
                         day = obj.getInt("day"),
                         timeLabel = obj.optString("timeLabel", "08:15"),
                         saveType = if (obj.optString("saveType") == SaveType.ORIGINAL.name) SaveType.ORIGINAL else SaveType.CUTOUT,
-                        drawableName = obj.optString("drawableName").takeIf { it.isNotEmpty() },
-                        cutoutPath = obj.optString("cutoutPath").takeIf { it.isNotEmpty() },
-                        originalPath = obj.optString("originalPath").takeIf { it.isNotEmpty() }
+                        cutoutPath = cutoutPath,
+                        originalPath = originalPath
                     )
                     dayMap[record.day] = record
                 }
-                result[season] = dayMap
+                if (dayMap.isNotEmpty()) {
+                    result[monthKey] = dayMap
+                }
+            }
+            if (cleanedLegacy) {
+                persistAll(result)
             }
             result
         } catch (_: Exception) {
-            val seeded = createInitialSeed()
-            persistAll(seeded)
-            seeded
+            emptyMap()
         }
     }
 
-    suspend fun persistAll(recordsBySeason: Map<SeasonId, Map<Int, OutfitRecord>>) = withContext(Dispatchers.IO) {
+    suspend fun persistAll(recordsByMonth: Map<String, Map<Int, OutfitRecord>>) = withContext(Dispatchers.IO) {
         val root = JSONObject()
-        for ((season, dayMap) in recordsBySeason) {
+        for ((monthKey, dayMap) in recordsByMonth) {
+            if (dayMap.isEmpty()) continue
             val arr = JSONArray()
             dayMap.values.sortedBy { it.day }.forEach { r ->
                 arr.put(JSONObject().apply {
                     put("day", r.day)
                     put("timeLabel", r.timeLabel)
                     put("saveType", r.saveType.name)
-                    put("drawableName", r.drawableName ?: "")
                     put("cutoutPath", r.cutoutPath ?: "")
                     put("originalPath", r.originalPath ?: "")
                 })
             }
-            root.put(season.id, arr)
+            root.put(monthKey, arr)
         }
         val tmp = File(context.filesDir, "outfits.json.tmp")
         tmp.writeText(root.toString(2), Charsets.UTF_8)
@@ -115,23 +135,5 @@ class OutfitRepository(private val context: Context) {
             resolver.delete(uri, null, null)
             null
         }
-    }
-
-    private fun createInitialSeed(): Map<SeasonId, Map<Int, OutfitRecord>> {
-        val winterSeed = linkedMapOf(
-            1 to OutfitRecord(1, "08:15", SaveType.CUTOUT, drawableName = "sample_outfit_1"),
-            2 to OutfitRecord(2, "08:10", SaveType.CUTOUT, drawableName = "sample_outfit_2"),
-            4 to OutfitRecord(4, "08:30", SaveType.CUTOUT, drawableName = "sample_outfit_4"),
-            6 to OutfitRecord(6, "08:15", SaveType.CUTOUT, drawableName = "sample_outfit_1"),
-            8 to OutfitRecord(8, "08:25", SaveType.CUTOUT, drawableName = "sample_outfit_2"),
-            10 to OutfitRecord(10, "08:18", SaveType.CUTOUT, drawableName = "sample_outfit_3"),
-            12 to OutfitRecord(12, "08:40", SaveType.CUTOUT, drawableName = "sample_outfit_4"),
-        )
-        return mapOf(
-            SeasonId.SPRING to emptyMap(),
-            SeasonId.SUMMER to emptyMap(),
-            SeasonId.AUTUMN to emptyMap(),
-            SeasonId.WINTER to winterSeed
-        )
     }
 }

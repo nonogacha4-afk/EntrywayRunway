@@ -132,6 +132,7 @@ fun CalendarScreen(
                 selectedDay = state.selectedDay,
                 leadingEmpty = season.leadingEmpty,
                 records = records,
+                growthLineup = state.growthLineup(),
                 onCycleWeather = onCycleWeather,
                 onSelectStageMode = onSetStageMode
             )
@@ -546,12 +547,13 @@ private fun SeasonalArtwallStage(
     selectedDay: Int,
     leadingEmpty: Int,
     records: Map<Int, OutfitRecord>,
+    growthLineup: List<Pair<String, OutfitRecord>>,
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit
 ) {
     val bgRes = rememberDrawableId(seasonBgName)
     val sortedKeys = remember(records) { records.keys.sorted() }
-    val fallbackDay = if (records.containsKey(6)) 6 else sortedKeys.lastOrNull()
+    val fallbackDay = sortedKeys.lastOrNull()
     val heroRecord = records[selectedDay] ?: fallbackDay?.let { records[it] }
 
     Box(
@@ -580,15 +582,20 @@ private fun SeasonalArtwallStage(
         // Stage Top Bar
         val memoLabel = when (stageMode) {
             StageViewMode.SINGLE -> {
-                val labelDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
-                val time = heroRecord?.timeLabel ?: "08:15"
-                "${monthNum}월 ${labelDay}일 · $time"
+                if (heroRecord == null) "${monthNum}월 ${selectedDay}일 · 기록 없음"
+                else {
+                    val labelDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
+                    "${monthNum}월 ${labelDay}일 · ${heroRecord.timeLabel}"
+                }
             }
             StageViewMode.GROUP -> {
-                val recent = sortedKeys.takeLast(4)
-                "최근 기록 · ${recent.size}벌"
+                if (sortedKeys.isEmpty()) "아직 모아볼 기록이 없어요"
+                else "최근 기록 · ${sortedKeys.takeLast(5).size}벌"
             }
-            StageViewMode.GROWTH -> "5년 사이 이만큼 컸어요"
+            StageViewMode.GROWTH -> {
+                if (growthLineup.isEmpty()) "기록이 쌓이면 성장을 비교해요"
+                else "성장 비교 · ${growthLineup.size}벌"
+            }
         }
 
         Row(
@@ -654,6 +661,21 @@ private fun SeasonalArtwallStage(
                             contentDescription = "오늘의 코디",
                             modifier = Modifier.fillMaxHeight(0.88f)
                         )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            modifier = Modifier.align(Alignment.Center)
+                        ) {
+                            Text(
+                                text = "촬영하거나 채우기로 첫 등원룩을 남겨보세요",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AppColors.InkSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
                 StageViewMode.GROUP -> {
@@ -662,60 +684,84 @@ private fun SeasonalArtwallStage(
                     val weekStart = weekIdx * 7 - leadingEmpty + 1
                     val weekEnd = weekStart + 6
                     val weekDays = sortedKeys.filter { it in weekStart..weekEnd }.take(5)
-                    val shown = if (weekDays.size >= 3) weekDays else sortedKeys.takeLast(4)
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        shown.forEach { d ->
-                            records[d]?.let { rec ->
-                                OutfitRecordVisual(
-                                    record = rec,
-                                    contentDescription = "${d}일 코디",
-                                    modifier = Modifier.weight(1f, fill = false).fillMaxHeight(0.76f)
-                                )
+                    val shown = if (weekDays.size >= 3) weekDays else sortedKeys.takeLast(5)
+                    if (shown.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            modifier = Modifier.align(Alignment.Center)
+                        ) {
+                            Text(
+                                text = "아직 모아볼 등원룩 기록이 없어요",
+                                fontSize = 11.5.sp,
+                                color = AppColors.InkSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            shown.forEach { d ->
+                                records[d]?.let { rec ->
+                                    OutfitRecordVisual(
+                                        record = rec,
+                                        contentDescription = "${d}일 코디",
+                                        modifier = Modifier.weight(1f, fill = false).fillMaxHeight(0.76f)
+                                    )
+                                }
                             }
                         }
                     }
                 }
                 StageViewMode.GROWTH -> {
-                    val heights = listOf(0.46f, 0.54f, 0.63f, 0.72f, 0.82f)
-                    val years = listOf("22", "23", "24", "25", "26")
-                    val imgs = listOf(
-                        OutfitRecord(1, "08:00", SaveType.CUTOUT, "sample_outfit_3"),
-                        OutfitRecord(2, "08:00", SaveType.CUTOUT, "sample_outfit_2"),
-                        OutfitRecord(3, "08:00", SaveType.CUTOUT, "sample_outfit_4"),
-                        OutfitRecord(4, "08:00", SaveType.CUTOUT, "sample_outfit_2"),
-                        heroRecord ?: OutfitRecord(6, "08:15", SaveType.CUTOUT, "sample_outfit_1")
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        imgs.forEachIndexed { idx, rec ->
-                            Column(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom
-                            ) {
-                                OutfitRecordVisual(
-                                    record = rec,
-                                    modifier = Modifier.fillMaxHeight(heights[idx])
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (idx == 4) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
-                                    border = if (idx == 4) null else BorderStroke(1.dp, AppColors.BorderHairline)
+                    if (growthLineup.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            modifier = Modifier.align(Alignment.Center)
+                        ) {
+                            Text(
+                                text = "기록이 쌓이면 나란히 비교해 드려요",
+                                fontSize = 11.5.sp,
+                                color = AppColors.InkSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            growthLineup.forEachIndexed { idx, (label, rec) ->
+                                val isLast = idx == growthLineup.lastIndex
+                                Column(
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Bottom
                                 ) {
-                                    Text(
-                                        text = years[idx],
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (idx == 4) Color.White else AppColors.InkSecondary,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    OutfitRecordVisual(
+                                        record = rec,
+                                        modifier = Modifier.fillMaxHeight(0.76f)
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isLast) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
+                                        border = if (isLast) null else BorderStroke(1.dp, AppColors.BorderHairline)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isLast) Color.White else AppColors.InkSecondary,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

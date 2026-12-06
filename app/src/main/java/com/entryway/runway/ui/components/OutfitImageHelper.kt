@@ -2,14 +2,12 @@ package com.entryway.runway.ui.components
 
 import android.content.Context
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import com.entryway.runway.data.ImportCandidate
 import com.entryway.runway.data.OutfitRecord
@@ -37,7 +35,11 @@ fun OutfitRecordVisual(
     contentScale: ContentScale = ContentScale.Fit,
     alignment: Alignment = Alignment.BottomCenter
 ) {
-    val filePath = if (record.saveType == SaveType.CUTOUT) record.cutoutPath ?: record.originalPath else record.originalPath ?: record.cutoutPath
+    val filePath = if (record.saveType == SaveType.CUTOUT) {
+        record.cutoutPath ?: record.originalPath
+    } else {
+        record.originalPath ?: record.cutoutPath
+    }
     if (!filePath.isNullOrBlank() && File(filePath).exists()) {
         AsyncImage(
             model = File(filePath),
@@ -46,17 +48,6 @@ fun OutfitRecordVisual(
             contentScale = contentScale,
             alignment = alignment
         )
-    } else {
-        val resId = rememberDrawableId(record.drawableName ?: "sample_outfit_1")
-        if (resId != 0) {
-            Image(
-                painter = painterResource(id = resId),
-                contentDescription = contentDescription,
-                modifier = modifier,
-                contentScale = contentScale,
-                alignment = alignment
-            )
-        }
     }
 }
 
@@ -65,10 +56,10 @@ fun CandidateVisual(
     candidate: ImportCandidate,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
-    contentScale: ContentScale = ContentScale.Fit,
-    alignment: Alignment = Alignment.BottomCenter
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center
 ) {
-    if (!candidate.contentUri.isNullOrBlank()) {
+    if (candidate.contentUri.isNotBlank()) {
         AsyncImage(
             model = Uri.parse(candidate.contentUri),
             contentDescription = contentDescription,
@@ -76,16 +67,5 @@ fun CandidateVisual(
             contentScale = contentScale,
             alignment = alignment
         )
-    } else {
-        val resId = rememberDrawableId(candidate.sampleDrawableName ?: "sample_outfit_1")
-        if (resId != 0) {
-            Image(
-                painter = painterResource(id = resId),
-                contentDescription = contentDescription,
-                modifier = modifier,
-                contentScale = contentScale,
-                alignment = alignment
-            )
-        }
     }
 }

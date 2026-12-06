@@ -1,6 +1,7 @@
 package com.entryway.runway.data
 
 import java.time.LocalDate
+import java.time.YearMonth
 
 enum class MainTab(val label: String) {
     CALENDAR("달력"),
@@ -25,6 +26,7 @@ enum class WeatherType(val id: String, val label: String) {
 
 data class SeasonPreset(
     val id: SeasonId,
+    val yearMonth: YearMonth,
     val monthNum: Int,
     val monthLabel: String,
     val daysInMonth: Int,
@@ -33,12 +35,26 @@ data class SeasonPreset(
     val bgDrawableName: String
 )
 
-val DefaultSeasons = listOf(
-    SeasonPreset(SeasonId.SPRING, 4, "2026년 4월", 30, 3, WeatherType.BLOSSOM, "season_spring"),
-    SeasonPreset(SeasonId.SUMMER, 7, "2026년 7월", 31, 3, WeatherType.CLEAR, "season_summer"),
-    SeasonPreset(SeasonId.AUTUMN, 10, "2026년 10월", 31, 4, WeatherType.CLEAR, "season_autumn"),
-    SeasonPreset(SeasonId.WINTER, 12, "2026년 12월", 31, 2, WeatherType.SNOW, "season_winter"),
-)
+fun seasonForYearMonth(ym: YearMonth): SeasonPreset {
+    val month = ym.monthValue
+    val (seasonId, weather, bgName) = when (month) {
+        in 3..5 -> Triple(SeasonId.SPRING, WeatherType.BLOSSOM, "season_spring")
+        in 6..8 -> Triple(SeasonId.SUMMER, WeatherType.CLEAR, "season_summer")
+        in 9..11 -> Triple(SeasonId.AUTUMN, WeatherType.CLEAR, "season_autumn")
+        else -> Triple(SeasonId.WINTER, WeatherType.SNOW, "season_winter")
+    }
+    val leadingEmpty = ym.atDay(1).dayOfWeek.value % 7 // Sun = 0 .. Sat = 6
+    return SeasonPreset(
+        id = seasonId,
+        yearMonth = ym,
+        monthNum = month,
+        monthLabel = "${ym.year}년 ${month}월",
+        daysInMonth = ym.lengthOfMonth(),
+        leadingEmpty = leadingEmpty,
+        defaultWeather = weather,
+        bgDrawableName = bgName
+    )
+}
 
 enum class StageViewMode(val label: String) {
     SINGLE("오늘"),
@@ -55,7 +71,6 @@ data class OutfitRecord(
     val day: Int,
     val timeLabel: String,
     val saveType: SaveType,
-    val drawableName: String? = null,
     val cutoutPath: String? = null,
     val originalPath: String? = null
 )
@@ -88,10 +103,8 @@ data class ImportCandidate(
     val timeLabel: String,
     val dateLabel: String,
     val metaLabel: String,
-    val contentUri: String? = null,
-    val sampleDrawableName: String? = null,
-    val selected: Boolean = true,
-    val simulateCutoutFail: Boolean = false
+    val contentUri: String,
+    val selected: Boolean = true
 )
 
 enum class RunwayMode(val label: String) {

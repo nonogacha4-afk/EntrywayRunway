@@ -110,8 +110,7 @@ fun CameraScreen(
     var countdownLeft by remember { mutableIntStateOf(0) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
 
-    val yesterdayRecord = state.currentRecords.values.lastOrNull()
-        ?: OutfitRecord(1, "08:15", SaveType.CUTOUT, drawableName = "sample_outfit_1")
+    val yesterdayRecord = state.currentRecords.values.maxByOrNull { it.day }
 
     fun triggerCapture() {
         val cap = imageCapture ?: return
@@ -239,8 +238,8 @@ fun CameraScreen(
                     }
                 }
 
-                // Yesterday ghost outfit overlay
-                if (state.ghostOn) {
+                // Yesterday ghost outfit overlay (only when real prior record exists)
+                if (state.ghostOn && yesterdayRecord != null) {
                     OutfitRecordVisual(
                         record = yesterdayRecord,
                         contentDescription = "어제 사진 반투명 오버레이",
@@ -314,8 +313,8 @@ fun CameraScreen(
                     )
                 }
 
-                // Opacity slider pill
-                if (state.ghostOn) {
+                // Opacity slider pill (only when prior record exists)
+                if (state.ghostOn && yesterdayRecord != null) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = Color.Black.copy(alpha = 0.54f),

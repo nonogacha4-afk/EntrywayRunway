@@ -13,7 +13,6 @@ import androidx.lifecycle.viewModelScope
 import com.entryway.runway.data.BackdropVisual
 import com.entryway.runway.data.DefaultImportWindows
 import com.entryway.runway.data.DefaultRunwayBackdrops
-import com.entryway.runway.data.DefaultSeasons
 import com.entryway.runway.data.ImportCandidate
 import com.entryway.runway.data.ImportDatePreset
 import com.entryway.runway.data.ImportWindow
@@ -22,10 +21,10 @@ import com.entryway.runway.data.OutfitRecord
 import com.entryway.runway.data.OutfitRepository
 import com.entryway.runway.data.RunwayMode
 import com.entryway.runway.data.SaveType
-import com.entryway.runway.data.SeasonId
 import com.entryway.runway.data.SeasonPreset
 import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
+import com.entryway.runway.data.seasonForYearMonth
 import com.entryway.runway.domain.ClassifiedImportResult
 import com.entryway.runway.domain.ImportClassifier
 import com.entryway.runway.media.GalleryScanner
@@ -39,11 +38,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import kotlin.coroutines.resume
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 data class BatchSavedItem(
     val candidate: ImportCandidate,
@@ -73,11 +75,11 @@ sealed interface BatchPhase {
 
 data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
-    val seasonIdx: Int = 3,
-    val weatherType: WeatherType = WeatherType.SNOW,
+    val activeYearMonth: YearMonth = YearMonth.now(),
+    val weatherType: WeatherType = seasonForYearMonth(YearMonth.now()).defaultWeather,
     val stageMode: StageViewMode = StageViewMode.SINGLE,
-    val selectedDay: Int = 6,
-    val recordsBySeason: Map<SeasonId, Map<Int, OutfitRecord>> = emptyMap(),
+    val selectedDay: Int = LocalDate.now().dayOfMonth,
+    val recordsByMonth: Map<String, Map<Int, OutfitRecord>> = emptyMap(),
     val justLandedDay: Int? = null,
     val pendingDeleteDay: Int? = null,
     val calendarToast: String? = null,
@@ -91,11 +93,11 @@ data class MainUiState(
     val isCapturingCutout: Boolean = false,
     val captureCutoutError: String? = null,
     // Import
-    val isSampleImportDemo: Boolean = true,
+    val hasGalleryPermission: Boolean = false,
     val datePresets: List<ImportDatePreset> = emptyList(),
     val datePresetId: String = "7d",
-    val dateStart: LocalDate = LocalDate.of(2026, 12, 1),
-    val dateEnd: LocalDate = LocalDate.of(2026, 12, 7),
+    val dateStart: LocalDate = LocalDate.now().minusDays(6),
+    val dateEnd: LocalDate = LocalDate.now(),
     val windowIdx: Int = 0,
     val rawCandidates: List<ImportCandidate> = emptyList(),
     val unselectedCandidateIds: Set<String> = emptySet(),
@@ -107,15 +109,32 @@ data class MainUiState(
     val batchPhase: BatchPhase? = null,
     // Runway
     val runwayMode: RunwayMode = RunwayMode.WEEK,
-    val runwayBackdropId: String = "winter",
+    val runwayBackdropId: String = seasonForYearMonth(YearMonth.now()).id.id,
     val customBackdropUri: String? = null,
     val runwaySlideIdx: Int = 0,
     val runwayPlaying: Boolean = true,
     val runwayToast: String? = null
 ) {
-    val currentSeason: SeasonPreset get() = DefaultSeasons[seasonIdx]
-    val currentRecords: Map<Int, OutfitRecord> get() = recordsBySeason[currentSeason.id].orEmpty()
+    val currentSeason: SeasonPreset get() = seasonForYearMonth(activeYearMonth)
+    val currentMonthKey: String get() = activeYearMonth.toString()
+    val currentRecords: Map<Int, OutfitRecord> get() = recordsByMonth[currentMonthKey].orEmpty()
     val currentWindow: ImportWindow get() = DefaultImportWindows[windowIdx]
+
+    fun growthLineup(): List<Pair<String, OutfitRecord>> {
+        val currentYear = activeYearMonth.year
+        val month = activeYearMonth.monthValue
+        val yearlyMatches = (currentYear - 4..currentYear).mapNotNull { yr ->
+            val key = "%04d-%02d".format(yr, month)
+            val rec = recordsByMonth[key]?.get(selectedDay) ?: recordsByMonth[key]?.values?.maxByOrNull { it.day }
+            rec?.let { "%02d".format(yr % 100) to it }
+        }
+        if (yearlyMatches.size >= 2) return yearlyMatches
+
+        // If only current year has records, show chronological highlights from saved days
+        return currentRecords.values.sortedBy { it.day }.takeLast(5).map { rec ->
+            "${rec.day}일" to rec
+        }
+    }
 
     fun confirmedImportItems(): List<Pair<ImportCandidate, LocalDate>> {
         val out = mutableListOf<Pair<ImportCandidate, LocalDate>>()
@@ -143,28 +162,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = OutfitRepository(application)
     private val scanner = GalleryScanner(application)
 
-    private val baseToday = LocalDate.of(2026, 12, 7)
+    private val today = LocalDate.now()
+    private val shortFmt = DateTimeFormatter.ofPattern("MM.dd")
     private val defaultPresets = listOf(
-        ImportDatePreset("7d", "최근 7일", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7), "12.01–12.07"),
-        ImportDatePreset("14d", "최근 14일", LocalDate.of(2026, 11, 24), LocalDate.of(2026, 12, 7), "11.24–12.07"),
-        ImportDatePreset("month", "이번 달 (12월)", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), "12.01–12.31"),
-        ImportDatePreset("30d", "최근 30일", LocalDate.of(2026, 11, 8), LocalDate.of(2026, 12, 7), "11.08–12.07"),
+        ImportDatePreset("7d", "최근 7일", today.minusDays(6), today, "${today.minusDays(6).format(shortFmt)}–${today.format(shortFmt)}"),
+        ImportDatePreset("14d", "최근 14일", today.minusDays(13), today, "${today.minusDays(13).format(shortFmt)}–${today.format(shortFmt)}"),
+        ImportDatePreset("month", "이번 달 (${today.monthValue}월)", today.withDayOfMonth(1), today, "${today.withDayOfMonth(1).format(shortFmt)}–${today.format(shortFmt)}"),
+        ImportDatePreset("30d", "최근 30일", today.minusDays(29), today, "${today.minusDays(29).format(shortFmt)}–${today.format(shortFmt)}"),
     )
 
-    private val _uiState = MutableStateFlow(MainUiState(datePresets = defaultPresets))
+    private val _uiState = MutableStateFlow(
+        MainUiState(
+            datePresets = defaultPresets,
+            dateStart = today.minusDays(6),
+            dateEnd = today
+        )
+    )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    private var undoRecordsSnapshot: Map<SeasonId, Map<Int, OutfitRecord>>? = null
-    private var undoSelectedDay: Int = 6
+    private var undoRecordsSnapshot: Map<String, Map<Int, OutfitRecord>>? = null
+    private var undoSelectedDay: Int = today.dayOfMonth
     private var toastJob: Job? = null
     private var runwayJob: Job? = null
     private var failureContinuation: ((Boolean) -> Unit)? = null
 
     init {
         viewModelScope.launch {
-            val loaded = repository.loadRecordsBySeason()
+            val loaded = repository.loadRecordsByMonth()
             _uiState.update { s ->
-                s.copy(recordsBySeason = loaded).withReclassifiedImport()
+                s.copy(recordsByMonth = loaded).withReclassifiedImport()
             }
             refreshGalleryCandidates()
         }
@@ -172,6 +198,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: MainTab) {
         _uiState.update { it.copy(activeTab = tab) }
+        if (tab == MainTab.IMPORT) {
+            refreshGalleryCandidates()
+        }
         if (tab == MainTab.RUNWAY) {
             syncRunwayAutoplay()
         } else {
@@ -183,14 +212,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // CALENDAR ACTIONS
     // ==========================================
 
-    fun stepSeason(delta: Int) {
+    fun stepMonth(delta: Int) {
         _uiState.update { st ->
-            val nextIdx = (st.seasonIdx + delta + DefaultSeasons.size) % DefaultSeasons.size
-            val nextSeason = DefaultSeasons[nextIdx]
+            val nextYm = st.activeYearMonth.plusMonths(delta.toLong())
+            val nextSeason = seasonForYearMonth(nextYm)
+            val nowYm = YearMonth.now()
+            val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1
             st.copy(
-                seasonIdx = nextIdx,
+                activeYearMonth = nextYm,
                 weatherType = nextSeason.defaultWeather,
-                selectedDay = 6
+                selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth)
             ).withReclassifiedImport()
         }
     }
@@ -229,24 +260,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteDayWithUndo(day: Int) {
         val st = _uiState.value
+        val monthKey = st.currentMonthKey
         val season = st.currentSeason
         val currentMap = st.currentRecords
         if (!currentMap.containsKey(day)) return
 
-        undoRecordsSnapshot = st.recordsBySeason
+        undoRecordsSnapshot = st.recordsByMonth
         undoSelectedDay = st.selectedDay
 
         val updatedDayMap = currentMap.toMutableMap().apply { remove(day) }
         val nextSelected = if (st.selectedDay == day) {
-            updatedDayMap.keys.maxOrNull() ?: 1
+            updatedDayMap.keys.maxOrNull() ?: day
         } else st.selectedDay
 
-        val updatedAll = st.recordsBySeason.toMutableMap().apply {
-            put(season.id, updatedDayMap)
+        val updatedAll = st.recordsByMonth.toMutableMap().apply {
+            put(monthKey, updatedDayMap)
         }
         _uiState.update {
             it.copy(
-                recordsBySeason = updatedAll,
+                recordsByMonth = updatedAll,
                 selectedDay = nextSelected,
                 canUndo = true
             ).withReclassifiedImport()
@@ -258,12 +290,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun moveOrSwapDay(sourceDay: Int, targetDay: Int) {
         if (sourceDay == targetDay) return
         val st = _uiState.value
+        val monthKey = st.currentMonthKey
         val season = st.currentSeason
         val currentMap = st.currentRecords
         val srcRecord = currentMap[sourceDay] ?: return
         if (targetDay !in 1..season.daysInMonth) return
 
-        undoRecordsSnapshot = st.recordsBySeason
+        undoRecordsSnapshot = st.recordsByMonth
         undoSelectedDay = st.selectedDay
 
         val updatedDayMap = currentMap.toMutableMap()
@@ -279,12 +312,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             toastMsg = "${season.monthNum}월 ${sourceDay}일 → ${targetDay}일로 옮겼어요"
         }
 
-        val updatedAll = st.recordsBySeason.toMutableMap().apply {
-            put(season.id, updatedDayMap)
+        val updatedAll = st.recordsByMonth.toMutableMap().apply {
+            put(monthKey, updatedDayMap)
         }
         _uiState.update {
             it.copy(
-                recordsBySeason = updatedAll,
+                recordsByMonth = updatedAll,
                 selectedDay = targetDay,
                 justLandedDay = targetDay,
                 canUndo = true
@@ -305,7 +338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         toastJob?.cancel()
         _uiState.update {
             it.copy(
-                recordsBySeason = snap,
+                recordsByMonth = snap,
                 selectedDay = restoredDay,
                 calendarToast = null,
                 canUndo = false
@@ -350,8 +383,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isCapturingCutout = true, captureCutoutError = null) }
             val origPath = repository.saveOriginalBitmap(bmp, "cam")
-            val targetDay = 7
-            val nowTime = "%02d:%02d".format(java.time.LocalTime.now().hour, java.time.LocalTime.now().minute)
+            val nowDate = LocalDate.now()
+            val nowYm = YearMonth.from(nowDate)
+            val targetDay = nowDate.dayOfMonth
+            val nowTime = "%02d:%02d".format(LocalTime.now().hour, LocalTime.now().minute)
 
             val newRecord: OutfitRecord = if (forceOriginal) {
                 OutfitRecord(targetDay, nowTime, SaveType.ORIGINAL, originalPath = origPath)
@@ -371,14 +406,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val st = _uiState.value
-            val seasonId = st.currentSeason.id
-            val updatedDayMap = st.currentRecords.toMutableMap().apply { put(targetDay, newRecord) }
-            val updatedAll = st.recordsBySeason.toMutableMap().apply { put(seasonId, updatedDayMap) }
+            val monthKey = nowYm.toString()
+            val updatedDayMap = st.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(targetDay, newRecord) }
+            val updatedAll = st.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
             repository.persistAll(updatedAll)
 
             _uiState.update {
                 it.copy(
-                    recordsBySeason = updatedAll,
+                    activeYearMonth = nowYm,
+                    recordsByMonth = updatedAll,
                     selectedDay = targetDay,
                     justLandedDay = targetDay,
                     pendingCapture = null,
@@ -393,17 +429,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ==========================================
-    // IMPORT ACTIONS (Date Range + Window + ML Kit)
+    // IMPORT ACTIONS (Real MediaStore + EXIF + Photo Picker)
     // ==========================================
 
     fun refreshGalleryCandidates() {
         viewModelScope.launch {
             val scan = scanner.scanRecentPhotos()
             _uiState.update { st ->
+                val existingPicked = st.rawCandidates.filter { it.id.startsWith("pick_") }
+                val merged = (existingPicked + scan.candidates).distinctBy { it.contentUri }
                 st.copy(
-                    isSampleImportDemo = scan.isUsingSampleDemo,
-                    rawCandidates = scan.candidates
+                    hasGalleryPermission = scan.hasPermission,
+                    rawCandidates = merged
                 ).withReclassifiedImport()
+            }
+        }
+    }
+
+    fun addPickedPhotoUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val picked = withContext(Dispatchers.IO) {
+                uris.map { uri -> scanner.candidateFromUri(uri, "pick_${uri.hashCode()}") }
+            }
+            _uiState.update { st ->
+                val merged = (picked + st.rawCandidates).distinctBy { it.contentUri }
+                st.copy(rawCandidates = merged).withReclassifiedImport()
             }
         }
     }
@@ -452,7 +503,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { st ->
             val next = st.undatedAssignments.toMutableMap()
             if (next.containsKey(candidateId)) next.remove(candidateId)
-            else next[candidateId] = LocalDate.of(2026, 12, 11)
+            else next[candidateId] = LocalDate.now()
             st.copy(undatedAssignments = next).withReclassifiedImport()
         }
     }
@@ -475,7 +526,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(batchPhase = BatchPhase.Processing(idx, queue.size, cand, completedChips.toList()))
                 }
-                delay(240)
 
                 val recordOrNull: OutfitRecord? = processCandidateCutoutOrAsk(cand, targetDate, completedChips) { item, date, chips ->
                     _uiState.update { it.copy(batchPhase = BatchPhase.FailureChoice(item, date, chips)) }
@@ -492,17 +542,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Persist all saved records into repository
-            val allBySeason = _uiState.value.recordsBySeason.toMutableMap()
-            val curSeason = _uiState.value.currentSeason
-            val dayMap = allBySeason[curSeason.id].orEmpty().toMutableMap()
+            val allByMonth = _uiState.value.recordsByMonth.toMutableMap()
             saved.forEach { b ->
+                val ymKey = YearMonth.from(b.targetDate).toString()
+                val dayMap = allByMonth[ymKey].orEmpty().toMutableMap()
                 dayMap[b.targetDate.dayOfMonth] = b.record.copy(day = b.targetDate.dayOfMonth)
+                allByMonth[ymKey] = dayMap
             }
-            allBySeason[curSeason.id] = dayMap
-            repository.persistAll(allBySeason)
+            repository.persistAll(allByMonth)
 
-            // Collect unresolved lines honestly
             val st = _uiState.value
             val unresolved = skipped.toMutableList()
             st.classifiedImport.readyItems.forEach { r ->
@@ -521,9 +569,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            val lastSavedYm = saved.lastOrNull()?.let { YearMonth.from(it.targetDate) } ?: st.activeYearMonth
             _uiState.update {
                 it.copy(
-                    recordsBySeason = allBySeason,
+                    activeYearMonth = lastSavedYm,
+                    recordsByMonth = allByMonth,
                     batchPhase = BatchPhase.Result(saved, unresolved)
                 ).withReclassifiedImport()
             }
@@ -537,32 +587,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         askUserOnFailure: suspend (ImportCandidate, LocalDate, List<String>) -> Boolean
     ): OutfitRecord? {
         val day = targetDate.dayOfMonth
-        if (cand.simulateCutoutFail) {
+        val bmp = scanner.loadBitmapFromUri(Uri.parse(cand.contentUri)) ?: return null
+        val origPath = repository.saveOriginalBitmap(bmp, "imp_$day")
+        val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(bmp)
+        if (cutoutRes.isFailure) {
             val saveOriginal = askUserOnFailure(cand, targetDate, completedChips)
             return if (saveOriginal) {
-                OutfitRecord(day, cand.timeLabel, SaveType.ORIGINAL, drawableName = cand.sampleDrawableName)
+                OutfitRecord(day, cand.timeLabel, SaveType.ORIGINAL, originalPath = origPath)
             } else null
         }
-
-        if (cand.contentUri != null) {
-            val bmp = scanner.loadBitmapFromUri(Uri.parse(cand.contentUri))
-            if (bmp == null) {
-                return null
-            }
-            val origPath = repository.saveOriginalBitmap(bmp, "imp_$day")
-            val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(bmp)
-            if (cutoutRes.isFailure) {
-                val saveOriginal = askUserOnFailure(cand, targetDate, completedChips)
-                return if (saveOriginal) {
-                    OutfitRecord(day, cand.timeLabel, SaveType.ORIGINAL, originalPath = origPath)
-                } else null
-            }
-            val cutoutPath = repository.saveCutoutBitmap(cutoutRes.getOrThrow(), "imp_$day")
-            return OutfitRecord(day, cand.timeLabel, SaveType.CUTOUT, cutoutPath = cutoutPath, originalPath = origPath)
-        }
-
-        // Bundled sample demonstration record
-        return OutfitRecord(day, cand.timeLabel, SaveType.CUTOUT, drawableName = cand.sampleDrawableName)
+        val cutoutPath = repository.saveCutoutBitmap(cutoutRes.getOrThrow(), "imp_$day")
+        return OutfitRecord(day, cand.timeLabel, SaveType.CUTOUT, cutoutPath = cutoutPath, originalPath = origPath)
     }
 
     fun resolveBatchFailure(saveAsOriginal: Boolean) {
@@ -604,8 +639,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveRunwayStagePoster() {
+        val st = _uiState.value
+        if (st.currentRecords.isEmpty()) return
         viewModelScope.launch {
-            val st = _uiState.value
             val poster = renderRunwayPosterBitmap(st)
             val uri = repository.saveBitmapToGallery(poster, "Runway_${System.currentTimeMillis()}")
             val msg = if (uri != null) "런웨이 카드를 앨범(Pictures/EntrywayRunway)에 저장했어요" else "앨범 저장에 실패했어요"
@@ -651,15 +687,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val sortedRecords = st.currentRecords.values.sortedBy { it.day }
-        val activeRec = if (sortedRecords.isNotEmpty()) sortedRecords[st.runwaySlideIdx % sortedRecords.size] else OutfitRecord(6, "08:15", SaveType.CUTOUT, "sample_outfit_1")
-        val actorBmp: Bitmap? = when {
-            !activeRec.cutoutPath.isNullOrBlank() && File(activeRec.cutoutPath).exists() -> BitmapFactory.decodeFile(activeRec.cutoutPath)
-            !activeRec.drawableName.isNullOrBlank() -> {
-                val id = resolveDrawableId(ctx, activeRec.drawableName)
-                if (id != 0) BitmapFactory.decodeResource(ctx.resources, id) else null
-            }
-            else -> null
+        val activeRec = sortedRecords.getOrNull(st.runwaySlideIdx % sortedRecords.size.coerceAtLeast(1))
+        val actorPath = activeRec?.let {
+            if (it.saveType == SaveType.CUTOUT) it.cutoutPath ?: it.originalPath else it.originalPath ?: it.cutoutPath
         }
+        val actorBmp = actorPath?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
         if (actorBmp != null) {
             val targetH = h * 0.68f
             val scale = targetH / actorBmp.height.coerceAtLeast(1)
@@ -674,7 +706,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun syncRunwayAutoplay() {
         runwayJob?.cancel()
         val st = _uiState.value
-        if (st.activeTab == MainTab.RUNWAY && st.runwayMode == RunwayMode.WEEK && st.runwayPlaying) {
+        if (st.activeTab == MainTab.RUNWAY && st.runwayMode == RunwayMode.WEEK && st.runwayPlaying && st.currentRecords.size > 1) {
             runwayJob = viewModelScope.launch {
                 while (true) {
                     delay(1500)
@@ -689,7 +721,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun MainUiState.withReclassifiedImport(): MainUiState {
         val win = DefaultImportWindows[windowIdx]
-        val existingDays = recordsBySeason[DefaultSeasons[seasonIdx].id].orEmpty().keys
+        val existingDays = recordsByMonth[activeYearMonth.toString()].orEmpty().keys
         val classified = ImportClassifier.classify(
             candidates = rawCandidates,
             startDate = dateStart,
@@ -700,7 +732,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sameDayChosenIds = sameDayChoices,
             replaceExistingDays = replaceExistingDays,
             undatedAssignedDates = undatedAssignments,
-            targetMonth = DefaultSeasons[seasonIdx].monthNum
+            targetMonth = activeYearMonth.monthValue
         )
         return copy(classifiedImport = classified)
     }

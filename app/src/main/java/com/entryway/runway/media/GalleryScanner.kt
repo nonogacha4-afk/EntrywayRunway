@@ -10,7 +10,6 @@ import androidx.exifinterface.media.ExifInterface
 import com.entryway.runway.data.ImportCandidate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -18,14 +17,14 @@ import java.util.Locale
 
 data class GalleryScanResult(
     val candidates: List<ImportCandidate>,
-    val isUsingSampleDemo: Boolean
+    val hasPermission: Boolean
 )
 
 class GalleryScanner(private val context: Context) {
 
     private val exifFmt = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", Locale.US)
 
-    suspend fun scanRecentPhotos(limit: Int = 60): GalleryScanResult = withContext(Dispatchers.IO) {
+    suspend fun scanRecentPhotos(limit: Int = 80): GalleryScanResult = withContext(Dispatchers.IO) {
         val found = mutableListOf<ImportCandidate>()
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
@@ -46,46 +45,41 @@ class GalleryScanner(private val context: Context) {
                 while (cursor.moveToNext() && count < limit) {
                     val id = cursor.getLong(idCol)
                     val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-                    val exifDateTime = readOriginalExifDateTime(uri)
-                    if (exifDateTime != null) {
-                        val date = exifDateTime.toLocalDate()
-                        val mins = exifDateTime.hour * 60 + exifDateTime.minute
-                        val dayOfWeek = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.KOREAN)
-                        found.add(
-                            ImportCandidate(
-                                id = "uri_$id",
-                                date = date,
-                                minutesOfDay = mins,
-                                timeLabel = "%02d:%02d".format(exifDateTime.hour, exifDateTime.minute),
-                                dateLabel = "%02d.%02d (%s)".format(date.monthValue, date.dayOfMonth, dayOfWeek),
-                                metaLabel = "등원 시간 일치",
-                                contentUri = uri.toString()
-                            )
-                        )
-                    } else {
-                        found.add(
-                            ImportCandidate(
-                                id = "uri_$id",
-                                date = null,
-                                minutesOfDay = null,
-                                timeLabel = "촬영일시 없음",
-                                dateLabel = "촬영일시 없음",
-                                metaLabel = "파일 저장일로 자동 배치하지 않아요",
-                                contentUri = uri.toString()
-                            )
-                        )
-                    }
+                    found.add(candidateFromUri(uri, "uri_$id"))
                     count++
                 }
             }
+            GalleryScanResult(found, hasPermission = true)
         } catch (_: SecurityException) {
-            return@withContext GalleryScanResult(buildSampleCandidates(), isUsingSampleDemo = true)
+            GalleryScanResult(emptyList(), hasPermission = false)
         }
+    }
 
-        if (found.isEmpty()) {
-            GalleryScanResult(buildSampleCandidates(), isUsingSampleDemo = true)
+    fun candidateFromUri(uri: Uri, customId: String = "pick_${uri.hashCode()}"): ImportCandidate {
+        val exifDateTime = readOriginalExifDateTime(uri)
+        return if (exifDateTime != null) {
+            val date = exifDateTime.toLocalDate()
+            val mins = exifDateTime.hour * 60 + exifDateTime.minute
+            val dayOfWeek = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.KOREAN)
+            ImportCandidate(
+                id = customId,
+                date = date,
+                minutesOfDay = mins,
+                timeLabel = "%02d:%02d".format(exifDateTime.hour, exifDateTime.minute),
+                dateLabel = "%02d.%02d (%s)".format(date.monthValue, date.dayOfMonth, dayOfWeek),
+                metaLabel = "등원 시간 일치",
+                contentUri = uri.toString()
+            )
         } else {
-            GalleryScanResult(found, isUsingSampleDemo = false)
+            ImportCandidate(
+                id = customId,
+                date = null,
+                minutesOfDay = null,
+                timeLabel = "촬영일시 없음",
+                dateLabel = "촬영일시 없음",
+                metaLabel = "파일 저장일로 자동 배치하지 않아요",
+                contentUri = uri.toString()
+            )
         }
     }
 
@@ -109,7 +103,7 @@ class GalleryScanner(private val context: Context) {
     }
 
     /**
-     * Reads strictly EXIF DateTimeOriginal / DateTimeDigitized.
+     * Strictly reads EXIF DateTimeOriginal / DateTimeDigitized.
      * Returns null when missing (never uses file modified timestamp).
      */
     private fun readOriginalExifDateTime(uri: Uri): LocalDateTime? {
@@ -125,19 +119,4 @@ class GalleryScanner(private val context: Context) {
             null
         }
     }
-
-    fun buildSampleCandidates(): List<ImportCandidate> = listOf(
-        ImportCandidate("d1124", LocalDate.of(2026, 11, 24), 8 * 60 + 18, "08:18", "11.24 (화)", "등원 시간 일치", sampleDrawableName = "sample_outfit_2"),
-        ImportCandidate("d1126", LocalDate.of(2026, 11, 26), 8 * 60 + 5, "08:05", "11.26 (목)", "등원 시간 일치", sampleDrawableName = "sample_outfit_3"),
-        ImportCandidate("d1128", LocalDate.of(2026, 11, 28), 8 * 60 + 25, "08:25", "11.28 (토)", "등원 시간 일치", sampleDrawableName = "sample_outfit_4"),
-        ImportCandidate("d1130", LocalDate.of(2026, 11, 30), 8 * 60 + 10, "08:10", "11.30 (월)", "등원 시간 일치", sampleDrawableName = "sample_outfit_1"),
-        ImportCandidate("d1205_in", LocalDate.of(2026, 12, 5), 8 * 60 + 15, "08:15", "12.05 (토)", "등원 시간 일치", sampleDrawableName = "sample_outfit_1"),
-        ImportCandidate("d1207_in", LocalDate.of(2026, 12, 7), 8 * 60 + 20, "08:20", "12.07 (월)", "등원 시간 일치", sampleDrawableName = "sample_outfit_2"),
-        ImportCandidate("d1203_dup1", LocalDate.of(2026, 12, 3), 8 * 60 + 20, "08:20", "12.03 (목)", "같은 날 2장 중 1장", sampleDrawableName = "sample_outfit_2", simulateCutoutFail = true),
-        ImportCandidate("d1203_dup2", LocalDate.of(2026, 12, 3), 9 * 60 + 5, "09:05", "12.03 (목)", "같은 날 2장 중 1장", sampleDrawableName = "sample_outfit_3"),
-        ImportCandidate("d1204_conflict", LocalDate.of(2026, 12, 4), 8 * 60 + 30, "08:30", "12.04 (금)", "이미 기록된 날짜", sampleDrawableName = "sample_outfit_4"),
-        ImportCandidate("d1205_edge", LocalDate.of(2026, 12, 5), 11 * 60, "11:00", "12.05 (토)", "11:00 경계 사진", sampleDrawableName = "sample_outfit_3"),
-        ImportCandidate("d1206_edge", LocalDate.of(2026, 12, 6), 7 * 60 + 59, "07:59", "12.06 (일)", "07:59 경계 사진", sampleDrawableName = "sample_outfit_4"),
-        ImportCandidate("undated_1", null, null, "촬영일시 없음", "촬영일시 없음", "파일 저장일로 자동 배치하지 않아요", sampleDrawableName = "sample_outfit_4"),
-    )
 }

@@ -67,7 +67,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
             when (state.activeTab) {
                 MainTab.CALENDAR -> CalendarScreen(
                     state = state,
-                    onStepSeason = viewModel::stepSeason,
+                    onStepSeason = viewModel::stepMonth,
                     onCycleWeather = viewModel::cycleWeather,
                     onSetStageMode = viewModel::setStageMode,
                     onSelectDay = viewModel::selectDay,
@@ -93,6 +93,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                 MainTab.IMPORT -> ImportScreen(
                     state = state,
                     onRefreshGallery = viewModel::refreshGalleryCandidates,
+                    onAddPickedUris = viewModel::addPickedPhotoUris,
                     onApplyDateRange = viewModel::applyDateRange,
                     onCycleWindow = viewModel::cycleImportWindow,
                     onToggleReadyItem = viewModel::toggleCandidateSelection,
