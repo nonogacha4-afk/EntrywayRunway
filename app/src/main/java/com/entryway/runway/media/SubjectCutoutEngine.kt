@@ -19,37 +19,32 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * High-quality on-device foreground matting engine powered by BiRefNet Lite (FP16 ONNX).
+ * Memory-safe on-device foreground matting engine powered by BRIA RMBG-1.4 (INT8 Quantized ONNX).
  *
- * Downloads the FP16 ONNX weights once on demand into app-private `filesDir/models/`,
- * executes 1024x1024 saliency/matting via ONNX Runtime Android, and applies an exact
- * Euclidean-distance anti-aliased paper-sticker white border (`#FFFDF9`).
+ * Weights (~42.3 MB) are downloaded once on demand into `filesDir/models/`, executed inside an
+ * ephemeral memory-frugal ONNX Runtime session (immediately closed after each image so native RAM
+ * is freed), and finished with an O(W*H) exact Euclidean paper-sticker border (`#FFFDF9`).
  */
 object SubjectCutoutEngine {
 
     private const val MODEL_URL =
-        "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model_fp16.onnx"
+        "https://huggingface.co/briaai/RMBG-1.4/resolve/main/onnx/model_quantized.onnx"
     private const val MODEL_DIR = "models"
-    private const val MODEL_FILE_NAME = "birefnet_lite_fp16.onnx"
-    private const val MIN_VALID_MODEL_BYTES = 50_000_000L
+    private const val MODEL_FILE_NAME = "rmbg_1_4_quantized.onnx"
+    private const val LEGACY_BIREFNET_FILE = "birefnet_lite_fp16.onnx"
+    private const val MIN_VALID_MODEL_BYTES = 35_000_000L
 
     private const val MODEL_INPUT_SIZE = 1024
-    private const val MAX_OUTPUT_DIMENSION = 1440
+    private const val MAX_OUTPUT_DIMENSION = 1080
 
-    // Standard ImageNet normalization used by BiRefNet
-    private const val MEAN_R = 0.485f
-    private const val MEAN_G = 0.456f
-    private const val MEAN_B = 0.406f
-    private const val STD_R = 0.229f
-    private const val STD_G = 0.224f
-    private const val STD_B = 0.225f
+    // Official BRIA RMBG-1.4 preprocessor_config.json: rescale (1/255), mean=0.5, std=1.0
+    private const val NORM_MEAN = 0.5f
 
     // Warm paper-sticker border color (#FFFDF9)
     private const val STICKER_R = 255
@@ -58,9 +53,6 @@ object SubjectCutoutEngine {
 
     private val downloadMutex = Mutex()
     private val inferenceMutex = Mutex()
-
-    @Volatile
-    private var cachedSession: OrtSession? = null
 
     fun modelFile(context: Context): File =
         File(File(context.filesDir, MODEL_DIR), MODEL_FILE_NAME)
@@ -75,14 +67,19 @@ object SubjectCutoutEngine {
         onProgress: (Float) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
         downloadMutex.withLock {
+            val modelsDir = File(context.filesDir, MODEL_DIR)
+            // Reclaim 109MB from legacy BiRefNet model if present
+            File(modelsDir, LEGACY_BIREFNET_FILE).takeIf { it.exists() }?.delete()
+            File(modelsDir, "$LEGACY_BIREFNET_FILE.part").takeIf { it.exists() }?.delete()
+
             val target = modelFile(context)
             if (target.exists() && target.length() >= MIN_VALID_MODEL_BYTES) {
                 onProgress(1f)
                 return@withLock target
             }
 
-            target.parentFile?.mkdirs()
-            val partFile = File(target.parentFile, "$MODEL_FILE_NAME.part")
+            modelsDir.mkdirs()
+            val partFile = File(modelsDir, "$MODEL_FILE_NAME.part")
             if (partFile.exists()) {
                 partFile.delete()
             }
@@ -119,7 +116,7 @@ object SubjectCutoutEngine {
 
             if (!partFile.exists() || partFile.length() < MIN_VALID_MODEL_BYTES) {
                 partFile.delete()
-                throw IllegalStateException("BiRefNet 모델 다운로드가 불완전합니다.")
+                throw IllegalStateException("RMBG-1.4 모델 다운로드가 불완전합니다.")
             }
             if (target.exists()) {
                 target.delete()
@@ -142,30 +139,33 @@ object SubjectCutoutEngine {
         runCatching {
             val model = ensureModelDownloaded(context, onModelProgress)
             val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
-
-            val rawMatte = inferenceMutex.withLock {
-                val env = OrtEnvironment.getEnvironment()
-                val session = getOrCreateSession(env, model)
-                runBiRefNetInference(env, session, working)
+            try {
+                val rawMatte = inferenceMutex.withLock {
+                    val env = OrtEnvironment.getEnvironment()
+                    val opts = OrtSession.SessionOptions().apply {
+                        setIntraOpNumThreads(2)
+                        setInterOpNumThreads(1)
+                        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                        setCPUArenaAllocator(false)
+                        setMemoryPatternOptimization(false)
+                    }
+                    // Close session immediately after each cutout so native RAM never accumulates
+                    opts.use { sessionOpts ->
+                        env.createSession(model.absolutePath, sessionOpts).use { session ->
+                            runRmbgInference(env, session, working)
+                        }
+                    }
+                }
+                buildCutoutBitmap(working, rawMatte, addStickerBorder)
+            } finally {
+                if (working !== source && !working.isRecycled) {
+                    working.recycle()
+                }
             }
-
-            buildCutoutBitmap(working, rawMatte, addStickerBorder)
         }
     }
 
-    private fun getOrCreateSession(env: OrtEnvironment, modelFile: File): OrtSession {
-        cachedSession?.let { return it }
-        val opts = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
-            setInterOpNumThreads(1)
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        }
-        return env.createSession(modelFile.absolutePath, opts).also { created ->
-            cachedSession = created
-        }
-    }
-
-    private fun runBiRefNetInference(
+    private fun runRmbgInference(
         env: OrtEnvironment,
         session: OrtSession,
         working: Bitmap
@@ -178,7 +178,7 @@ object SubjectCutoutEngine {
 
         val pixels = IntArray(MODEL_INPUT_SIZE * MODEL_INPUT_SIZE)
         resized.getPixels(pixels, 0, MODEL_INPUT_SIZE, 0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE)
-        if (resized !== working) {
+        if (resized !== working && !resized.isRecycled) {
             resized.recycle()
         }
 
@@ -190,10 +190,9 @@ object SubjectCutoutEngine {
         val inputTensor = createInputTensor(env, pixels, inputType)
         return inputTensor.use { tensor ->
             session.run(mapOf(inputName to tensor)).use { results ->
-                val outIndex = max(0, results.size() - 1)
-                val outTensor = results.get(outIndex) as? OnnxTensor
+                val outTensor = results.get(0) as? OnnxTensor
                     ?: throw IllegalStateException("ONNX 출력 텐서 형식이 올바르지 않습니다.")
-                extractMatteProbabilities(outTensor)
+                extractNormalizedMatte(outTensor)
             }
         }
     }
@@ -212,9 +211,9 @@ object SubjectCutoutEngine {
             val shortBuffer = byteBuffer.asShortBuffer()
             for (i in 0 until planeSize) {
                 val c = pixels[i]
-                val r = (((c ushr 16) and 0xFF) / 255f - MEAN_R) / STD_R
-                val g = (((c ushr 8) and 0xFF) / 255f - MEAN_G) / STD_G
-                val b = ((c and 0xFF) / 255f - MEAN_B) / STD_B
+                val r = ((c ushr 16) and 0xFF) / 255f - NORM_MEAN
+                val g = ((c ushr 8) and 0xFF) / 255f - NORM_MEAN
+                val b = (c and 0xFF) / 255f - NORM_MEAN
                 shortBuffer.put(i, floatToHalf(r))
                 shortBuffer.put(planeSize + i, floatToHalf(g))
                 shortBuffer.put(planeSize * 2 + i, floatToHalf(b))
@@ -227,9 +226,9 @@ object SubjectCutoutEngine {
             val floatBuffer = byteBuffer.asFloatBuffer()
             for (i in 0 until planeSize) {
                 val c = pixels[i]
-                val r = (((c ushr 16) and 0xFF) / 255f - MEAN_R) / STD_R
-                val g = (((c ushr 8) and 0xFF) / 255f - MEAN_G) / STD_G
-                val b = ((c and 0xFF) / 255f - MEAN_B) / STD_B
+                val r = ((c ushr 16) and 0xFF) / 255f - NORM_MEAN
+                val g = ((c ushr 8) and 0xFF) / 255f - NORM_MEAN
+                val b = (c and 0xFF) / 255f - NORM_MEAN
                 floatBuffer.put(i, r)
                 floatBuffer.put(planeSize + i, g)
                 floatBuffer.put(planeSize * 2 + i, b)
@@ -238,7 +237,7 @@ object SubjectCutoutEngine {
         }
     }
 
-    private fun extractMatteProbabilities(outTensor: OnnxTensor): FloatArray {
+    private fun extractNormalizedMatte(outTensor: OnnxTensor): FloatArray {
         val total = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE
         val outType = (outTensor.info as? TensorInfo)?.type ?: OnnxJavaType.FLOAT
         val raw = FloatArray(total)
@@ -266,12 +265,11 @@ object SubjectCutoutEngine {
             }
         }
 
-        // Convert logits to [0, 1] probability via sigmoid if the exported graph didn't apply it
-        val needsSigmoid = minVal < -0.05f || maxVal > 1.05f
-        if (needsSigmoid) {
+        // Official RMBG-1.4 min-max post-processing normalization
+        val span = maxVal - minVal
+        if (span > 1e-5f) {
             for (i in 0 until total) {
-                val x = raw[i].coerceIn(-20f, 20f)
-                raw[i] = 1f / (1f + exp(-x))
+                raw[i] = ((raw[i] - minVal) / span).coerceIn(0f, 1f)
             }
         } else {
             for (i in 0 until total) {
@@ -291,7 +289,6 @@ object SubjectCutoutEngine {
         val srcPixels = IntArray(w * h)
         source.getPixels(srcPixels, 0, w, 0, 0, w, h)
 
-        // Bilinearly resample 1024x1024 matte to source resolution and sharpen edge ramp
         val fgAlpha = IntArray(w * h)
         var fgPixelCount = 0
         var minX = w
@@ -325,8 +322,7 @@ object SubjectCutoutEngine {
                 val bottom = p01 + (p11 - p01) * wx
                 val prob = top + (bottom - top) * wy
 
-                // Soft-edge cleanup ramp: eliminate noisy low-confidence halo while preserving anti-aliasing
-                val clean = smoothstep(0.28f, 0.72f, prob)
+                val clean = smoothstep(0.25f, 0.70f, prob)
                 val a = (clean * 255f).roundToInt().coerceIn(0, 255)
                 val idx = y * w + x
                 fgAlpha[idx] = a
@@ -362,7 +358,6 @@ object SubjectCutoutEngine {
         val outW = cropRight - cropLeft + 1
         val outH = cropBottom - cropTop + 1
 
-        // Extra canvas margin if foreground touched original image edges while sticker border needs room
         val extraLeft = max(0, pad - (minX - cropLeft))
         val extraTop = max(0, pad - (minY - cropTop))
         val extraRight = max(0, pad - (cropRight - maxX))
@@ -391,7 +386,6 @@ object SubjectCutoutEngine {
             return Bitmap.createBitmap(outPixels, finalW, finalH, Bitmap.Config.ARGB_8888)
         }
 
-        // Exact 2D Euclidean Distance Transform for crisp round paper-sticker contour
         val distSq = computeEuclideanDistanceSq(cropAlpha, finalW, finalH, threshold = 160)
         val outerEdge = borderPx.toFloat() + 1.0f
         val innerEdge = max(0f, borderPx.toFloat() - 1.1f)
@@ -415,7 +409,6 @@ object SubjectCutoutEngine {
             } else if (fa == 0) {
                 outPixels[i] = Color.argb(borderAlpha, STICKER_R, STICKER_G, STICKER_B)
             } else {
-                // Blend semi-transparent subject edge over solid #FFFDF9 sticker paper base
                 val c = cropSrc[i]
                 val sr = (c ushr 16) and 0xFF
                 val sg = (c ushr 8) and 0xFF
@@ -432,10 +425,6 @@ object SubjectCutoutEngine {
         return Bitmap.createBitmap(outPixels, finalW, finalH, Bitmap.Config.ARGB_8888)
     }
 
-    /**
-     * Exact O(W*H) 2-pass Felzenszwalb & Huttenlocher Euclidean squared distance transform.
-     * Foreground pixels (`alpha >= threshold`) have distance 0.
-     */
     private fun computeEuclideanDistanceSq(
         alpha: IntArray,
         w: Int,
@@ -450,7 +439,6 @@ object SubjectCutoutEngine {
         val z = FloatArray(maxDim + 1)
         val f = FloatArray(maxDim)
 
-        // Pass 1: along columns
         for (x in 0 until w) {
             for (y in 0 until h) {
                 f[y] = d[y * w + x]
@@ -461,7 +449,6 @@ object SubjectCutoutEngine {
             }
         }
 
-        // Pass 2: along rows
         for (y in 0 until h) {
             val offset = y * w
             for (x in 0 until w) {
@@ -499,7 +486,6 @@ object SubjectCutoutEngine {
             z[k + 1] = Float.POSITIVE_INFINITY
         }
 
-        // Handle edge case where entire line is INF: keep INF
         val src = f.copyOf(n)
         var idx = 0
         for (q in 0 until n) {
@@ -536,7 +522,7 @@ object SubjectCutoutEngine {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "EntrywayRunway/1.0.4 (Android)")
+                setRequestProperty("User-Agent", "EntrywayRunway/1.0.6 (Android)")
             }
             conn.connect()
             val code = conn.responseCode
@@ -557,7 +543,6 @@ object SubjectCutoutEngine {
         throw IllegalStateException("모델 다운로드 리다이렉트 한도를 초과했습니다.")
     }
 
-    // IEEE 754 float32 <-> float16 pure Kotlin conversion (compatible across all Android API levels)
     private fun floatToHalf(value: Float): Short {
         val bits = java.lang.Float.floatToRawIntBits(value)
         val sign = (bits ushr 16) and 0x8000

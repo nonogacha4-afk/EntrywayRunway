@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.entryway.runway.R
 import com.entryway.runway.data.OutfitRecord
 import com.entryway.runway.data.SaveType
 import com.entryway.runway.data.StageViewMode
@@ -84,6 +86,7 @@ import com.entryway.runway.data.WeatherType
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.UpdateUiState
 import com.entryway.runway.ui.components.OutfitRecordVisual
+import com.entryway.runway.ui.components.randomCutoutCaptions
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.theme.AppColors
 import kotlinx.coroutines.delay
@@ -451,11 +454,24 @@ fun CalendarScreen(
 
         // Background Cutout Live Progress Pill on Calendar
         if (state.bgCutoutDay != null) {
+            val wittyCaptions = remember(state.bgCutoutDay) { randomCutoutCaptions() }
+            var captionIdx by remember(state.bgCutoutDay) { mutableIntStateOf(0) }
+            LaunchedEffect(state.bgCutoutDay, state.cutoutModelProgress == null) {
+                if (state.cutoutModelProgress == null) {
+                    while (true) {
+                        delay(1500L)
+                        captionIdx = (captionIdx + 1) % wittyCaptions.size
+                    }
+                }
+            }
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .clickable(enabled = state.cutoutModelProgress == null) {
+                        captionIdx = (captionIdx + 1) % wittyCaptions.size
+                    },
                 shape = RoundedCornerShape(14.dp),
                 color = AppColors.CardBg,
                 border = BorderStroke(1.5.dp, AppColors.Terracotta),
@@ -466,10 +482,11 @@ fun CalendarScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    CircularProgressIndicator(
-                        color = AppColors.Terracotta,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(18.dp)
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_cutout_scissors),
+                        contentDescription = "누끼 가위",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(26.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         val prog = state.cutoutModelProgress
@@ -477,7 +494,7 @@ fun CalendarScreen(
                             text = if (prog != null) {
                                 "고품질 누끼 AI 최초 1회 다운로드 중… ${(prog * 100).toInt()}%"
                             } else {
-                                "${state.bgCutoutDay}일 스티커 정밀하게 오리는 중… ✂"
+                                "${state.bgCutoutDay}일 · ${wittyCaptions[captionIdx]}"
                             },
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -486,11 +503,16 @@ fun CalendarScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "달력을 편하게 구경하고 계시면 금방 스티커가 올라와요",
+                            text = "탭하면 다른 멘트가 나와요 · 완료되면 달력에 톡! 올라옵니다",
                             fontSize = 10.5.sp,
                             color = AppColors.InkSecondary
                         )
                     }
+                    CircularProgressIndicator(
+                        color = AppColors.Terracotta,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
@@ -868,7 +890,7 @@ fun CalendarScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "고품질 누끼 설정 (BiRefNet Lite)",
+                                    text = "고품질 누끼 설정 (RMBG-1.4)",
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = AppColors.InkPrimary
@@ -914,7 +936,7 @@ fun CalendarScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "누끼 AI 엔진 (약 109MB)",
+                                            text = "누끼 AI 엔진 (약 42MB)",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = AppColors.InkPrimary
@@ -1169,15 +1191,16 @@ private fun CalendarDayCell(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_cutout_scissors),
+                    contentDescription = "누끼 중",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(20.dp)
+                )
                 CircularProgressIndicator(
                     color = AppColors.Terracotta,
                     strokeWidth = 2.dp,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "✂",
-                    fontSize = 9.sp,
-                    color = AppColors.Terracotta
+                    modifier = Modifier.size(12.dp)
                 )
             }
         }
