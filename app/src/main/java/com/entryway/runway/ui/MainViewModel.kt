@@ -73,10 +73,19 @@ sealed interface BatchPhase {
     ) : BatchPhase
 }
 
+private val MIN_YM: YearMonth = YearMonth.of(2026, 1)
+private val MAX_YM: YearMonth = YearMonth.of(2030, 12)
+
+private fun clampYearMonth(ym: YearMonth): YearMonth = when {
+    ym.isBefore(MIN_YM) -> MIN_YM
+    ym.isAfter(MAX_YM) -> MAX_YM
+    else -> ym
+}
+
 data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
-    val activeYearMonth: YearMonth = YearMonth.now(),
-    val weatherType: WeatherType = seasonForYearMonth(YearMonth.now()).defaultWeather,
+    val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
+    val weatherType: WeatherType = seasonForYearMonth(clampYearMonth(YearMonth.now())).defaultWeather,
     val stageMode: StageViewMode = StageViewMode.SINGLE,
     val selectedDay: Int = LocalDate.now().dayOfMonth,
     val recordsByMonth: Map<String, Map<Int, OutfitRecord>> = emptyMap(),
@@ -214,7 +223,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stepMonth(delta: Int) {
         _uiState.update { st ->
-            val nextYm = st.activeYearMonth.plusMonths(delta.toLong())
+            val nextYm = clampYearMonth(st.activeYearMonth.plusMonths(delta.toLong()))
+            if (nextYm == st.activeYearMonth) return@update st
+            val nextSeason = seasonForYearMonth(nextYm)
+            val nowYm = YearMonth.now()
+            val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1
+            st.copy(
+                activeYearMonth = nextYm,
+                weatherType = nextSeason.defaultWeather,
+                selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth)
+            ).withReclassifiedImport()
+        }
+    }
+
+    fun selectYearMonth(targetYm: YearMonth) {
+        _uiState.update { st ->
+            val nextYm = clampYearMonth(targetYm)
             val nextSeason = seasonForYearMonth(nextYm)
             val nowYm = YearMonth.now()
             val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1

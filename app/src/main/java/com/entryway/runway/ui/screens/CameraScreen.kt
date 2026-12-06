@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -351,12 +352,13 @@ fun CameraScreen(
                 }
             }
 
-            // Bottom Shutter Dock
+            // Bottom Shutter Dock (cleared above Galaxy system navigation bar)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(AppColors.CameraBg)
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -409,7 +411,8 @@ fun CameraScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.56f)),
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .navigationBarsPadding(),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
@@ -561,7 +564,14 @@ private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
     val buffer: ByteBuffer = image.planes[0].buffer
     val bytes = ByteArray(buffer.remaining())
     buffer.get(bytes)
-    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+    var sample = 1
+    while (boundsOpts.outWidth / sample > 1280 || boundsOpts.outHeight / sample > 1280) {
+        sample *= 2
+    }
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
     val rot = image.imageInfo.rotationDegrees
     if (rot == 0) return raw
     val matrix = Matrix().apply { postRotate(rot.toFloat()) }

@@ -75,6 +75,7 @@ import com.entryway.runway.ui.components.OutfitRecordVisual
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.theme.AppColors
 import kotlinx.coroutines.delay
+import java.time.YearMonth
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -84,6 +85,7 @@ import kotlin.random.Random
 fun CalendarScreen(
     state: MainUiState,
     onStepSeason: (Int) -> Unit,
+    onSelectYearMonth: (YearMonth) -> Unit,
     onCycleWeather: () -> Unit,
     onSetStageMode: (StageViewMode) -> Unit,
     onSelectDay: (Int) -> Unit,
@@ -97,6 +99,7 @@ fun CalendarScreen(
     val haptic = LocalHapticFeedback.current
     val season = state.currentSeason
     val records = state.currentRecords
+    var showMonthPicker by remember { mutableStateOf(false) }
 
     val cellBounds = remember { mutableStateMapOf<Int, Rect>() }
     var deleteZoneBounds by remember { mutableStateOf<Rect?>(null) }
@@ -138,6 +141,8 @@ fun CalendarScreen(
             )
 
             // Month navigation & Weather pill
+            val canStepPrev = season.yearMonth.isAfter(YearMonth.of(2026, 1))
+            val canStepNext = season.yearMonth.isBefore(YearMonth.of(2030, 12))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -146,20 +151,35 @@ fun CalendarScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { onStepSeason(-1) }, modifier = Modifier.size(30.dp)) {
+                    IconButton(
+                        onClick = { onStepSeason(-1) },
+                        enabled = canStepPrev,
+                        modifier = Modifier.size(30.dp).alpha(if (canStepPrev) 1f else 0.3f)
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "이전 달",
                             tint = AppColors.InkSecondary
                         )
                     }
-                    Text(
-                        text = season.monthLabel,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AppColors.InkPrimary
-                    )
-                    IconButton(onClick = { onStepSeason(1) }, modifier = Modifier.size(30.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier.clickable { showMonthPicker = true }
+                    ) {
+                        Text(
+                            text = "${season.monthLabel} ▾",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.InkPrimary,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onStepSeason(1) },
+                        enabled = canStepNext,
+                        modifier = Modifier.size(30.dp).alpha(if (canStepNext) 1f else 0.3f)
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "다음 달",
@@ -204,7 +224,8 @@ fun CalendarScreen(
                 }
             }
 
-            // 7x5 Calendar Grid
+            // Dynamic 5-or-6 row Calendar Grid (never clips days 30/31)
+            val rowCount = ((season.leadingEmpty + season.daysInMonth + 6) / 7).coerceAtLeast(5)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -212,8 +233,7 @@ fun CalendarScreen(
                     .padding(bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                val totalSlots = 35
-                for (rowIdx in 0 until 5) {
+                for (rowIdx in 0 until rowCount) {
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -421,6 +441,101 @@ fun CalendarScreen(
                     }
                 }
             )
+        }
+
+        // Year-Month Quick Picker Sheet (2026년 1월 ~ 2030년 12월)
+        if (showMonthPicker) {
+            var pickedYear by remember(season.yearMonth) { mutableStateOf(season.yearMonth.year.coerceIn(2026, 2030)) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.44f))
+                    .clickable { showMonthPicker = false },
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = AppColors.BgPaper,
+                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .fillMaxWidth()
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("연도 · 월 바로가기", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
+                            Text("2026–2030", fontSize = 11.sp, color = AppColors.InkSecondary)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            (2026..2030).forEach { yr ->
+                                val active = yr == pickedYear
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) AppColors.Terracotta else AppColors.CardBg,
+                                    border = if (active) null else BorderStroke(1.dp, AppColors.BorderHairline),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { pickedYear = yr }
+                                ) {
+                                    Text(
+                                        text = yr.toString(),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) Color.White else AppColors.InkPrimary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            (1..12).chunked(4).forEach { rowMonths ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rowMonths.forEach { m ->
+                                        val isCurrent = pickedYear == season.yearMonth.year && m == season.yearMonth.monthValue
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isCurrent) AppColors.AccentSoft else AppColors.CardBg,
+                                            border = BorderStroke(
+                                                if (isCurrent) 1.5.dp else 1.dp,
+                                                if (isCurrent) AppColors.Terracotta else AppColors.BorderHairline
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    onSelectYearMonth(YearMonth.of(pickedYear, m))
+                                                    showMonthPicker = false
+                                                }
+                                        ) {
+                                            Text(
+                                                text = "${m}월",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = if (isCurrent) AppColors.Terracotta else AppColors.InkPrimary,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 10.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

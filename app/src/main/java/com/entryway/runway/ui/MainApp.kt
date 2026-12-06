@@ -68,6 +68,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                 MainTab.CALENDAR -> CalendarScreen(
                     state = state,
                     onStepSeason = viewModel::stepMonth,
+                    onSelectYearMonth = viewModel::selectYearMonth,
                     onCycleWeather = viewModel::cycleWeather,
                     onSetStageMode = viewModel::setStageMode,
                     onSelectDay = viewModel::selectDay,

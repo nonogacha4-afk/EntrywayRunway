@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
@@ -83,8 +84,19 @@ class GalleryScanner(private val context: Context) {
         }
     }
 
+    /**
+     * Decodes Bitmap downsampled to maxDim AND applies EXIF orientation rotation/flip
+     * so Galaxy portrait photos enter ML Kit upright.
+     */
     suspend fun loadBitmapFromUri(uri: Uri, maxDim: Int = 1280): Bitmap? = withContext(Dispatchers.IO) {
         try {
+            val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, boundsOpts)
@@ -94,18 +106,33 @@ class GalleryScanner(private val context: Context) {
                 sample *= 2
             }
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
+            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return@withContext null
+
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                }
+                else -> return@withContext raw
             }
+            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
         } catch (_: Exception) {
             null
         }
     }
 
-    /**
-     * Strictly reads EXIF DateTimeOriginal / DateTimeDigitized.
-     * Returns null when missing (never uses file modified timestamp).
-     */
     private fun readOriginalExifDateTime(uri: Uri): LocalDateTime? {
         return try {
             context.contentResolver.openInputStream(uri)?.use { stream ->
