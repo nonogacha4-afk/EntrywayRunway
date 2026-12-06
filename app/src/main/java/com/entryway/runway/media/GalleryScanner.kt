@@ -67,8 +67,8 @@ class GalleryScanner(private val context: Context) {
                 date = date,
                 minutesOfDay = mins,
                 timeLabel = "%02d:%02d".format(exifDateTime.hour, exifDateTime.minute),
-                dateLabel = "%02d.%02d (%s)".format(date.monthValue, date.dayOfMonth, dayOfWeek),
-                metaLabel = "등원 시간 일치",
+                dateLabel = "%04d.%02d.%02d (%s)".format(date.year, date.monthValue, date.dayOfMonth, dayOfWeek),
+                metaLabel = "EXIF 촬영일시 인식",
                 contentUri = uri.toString()
             )
         } else {

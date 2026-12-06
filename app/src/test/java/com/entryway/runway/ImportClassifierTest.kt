@@ -70,4 +70,34 @@ class ImportClassifierTest {
         )
         assertEquals(3, recent14.readyItems.size) // nov + dec5_in + dec3_a
     }
+
+    @Test
+    fun classifySelected_keepsAllDatesAndTimesWithoutFilteringAndDetectsCrossMonthConflicts() {
+        val items = listOf(
+            cand("nov_early", LocalDate.of(2026, 11, 28), 6 * 60 + 10, "06:10"),
+            cand("dec3_night", LocalDate.of(2026, 12, 3), 22 * 60 + 45, "22:45"),
+            cand("dec3_dup", LocalDate.of(2026, 12, 3), 8 * 60 + 20, "08:20"),
+            cand("dec4_conflict", LocalDate.of(2026, 12, 4), 14 * 60 + 0, "14:00"),
+            cand("undated", null, null)
+        )
+
+        val result = ImportClassifier.classifySelected(
+            candidates = items,
+            existingRecordedByMonth = mapOf(
+                "2026-11" to setOf(28),
+                "2026-12" to setOf(4)
+            ),
+            sameDayChosenIds = mapOf(LocalDate.of(2026, 12, 3) to "dec3_dup"),
+            replaceExistingDates = setOf(LocalDate.of(2026, 11, 28))
+        )
+
+        assertTrue(result.outOfWindowItems.isEmpty())
+        assertEquals(1, result.readyItems.size)
+        assertEquals("dec3_dup", result.readyItems.first().id)
+        assertEquals(1, result.sameDayGroups.size)
+        assertEquals(2, result.existingConflicts.size)
+        assertTrue(result.existingConflicts.first { it.date == LocalDate.of(2026, 11, 28) }.replaceWithNew)
+        assertFalse(result.existingConflicts.first { it.date == LocalDate.of(2026, 12, 4) }.replaceWithNew)
+        assertEquals(1, result.undatedItems.size)
+    }
 }

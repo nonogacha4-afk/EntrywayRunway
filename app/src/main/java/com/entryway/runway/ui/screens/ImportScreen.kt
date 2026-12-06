@@ -1,9 +1,6 @@
 package com.entryway.runway.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,8 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -46,91 +41,57 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.entryway.runway.data.ImportCandidate
 import com.entryway.runway.data.SaveType
 import com.entryway.runway.ui.BatchPhase
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.components.CandidateVisual
+import com.entryway.runway.ui.components.CutoutScanningOverlay
 import com.entryway.runway.ui.components.OutfitRecordVisual
 import com.entryway.runway.ui.theme.AppColors
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
 fun ImportScreen(
     state: MainUiState,
-    onRefreshGallery: () -> Unit,
     onAddPickedUris: (List<Uri>) -> Unit,
-    onApplyDateRange: (String, LocalDate, LocalDate) -> Unit,
-    onCycleWindow: () -> Unit,
+    onClearCandidates: () -> Unit,
     onToggleReadyItem: (String) -> Unit,
     onChooseSameDay: (LocalDate, String) -> Unit,
-    onSetConflictReplace: (Int, Boolean) -> Unit,
+    onSetConflictReplace: (LocalDate, Boolean) -> Unit,
     onToggleUndatedAssign: (String) -> Unit,
-    onToggleOutExpanded: () -> Unit,
     onStartBatch: () -> Unit,
     onResolveBatchFailure: (Boolean) -> Unit,
     onCloseBatchResult: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val carouselState = rememberLazyListState()
-    var showDateSheet by remember { mutableStateOf(false) }
 
-    val readPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.READ_MEDIA_IMAGES
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
-    }
-    var hasGalleryPerm by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, readPerm) == PackageManager.PERMISSION_GRANTED)
-    }
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasGalleryPerm = granted
-        if (granted) onRefreshGallery()
-    }
     val multiPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20)
     ) { uris ->
         if (uris.isNotEmpty()) onAddPickedUris(uris)
     }
 
-    LaunchedEffect(state.outOfWindowExpanded) {
-        if (state.outOfWindowExpanded) {
-            listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
-        }
-    }
-
     val classified = state.classifiedImport
     val confirmedCount = state.confirmedImportItems().size
-    val activePreset = state.datePresets.find { it.id == state.datePresetId }
-    val fmt = remember { DateTimeFormatter.ofPattern("MM.dd") }
-    val datePillText = if (activePreset != null) {
-        "${activePreset.label} · ${activePreset.shortRange} ▾"
-    } else {
-        "${state.dateStart.format(fmt)}–${state.dateEnd.format(fmt)} ▾"
-    }
 
     val today = remember { LocalDate.now() }
     val todayAssignLabel = remember(today) {
@@ -163,35 +124,46 @@ fun ImportScreen(
                         fontWeight = FontWeight.Bold,
                         color = AppColors.InkPrimary
                     )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = AppColors.CardBg,
-                        border = BorderStroke(1.dp, AppColors.BorderHairline),
-                        modifier = Modifier.clickable {
-                            multiPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (state.rawCandidates.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = AppColors.BgPaper,
+                                border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                modifier = Modifier.clickable { onClearCandidates() }
+                            ) {
+                                Text(
+                                    text = "비우기",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AppColors.InkSecondary,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
                         }
-                    ) {
-                        Text(
-                            text = "+ 사진 고르기",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.Terracotta,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = AppColors.CardBg,
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            modifier = Modifier.clickable {
+                                multiPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        ) {
+                            Text(
+                                text = "+ 사진 고르기",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.Terracotta,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
                 Text(
-                    text = "등원 시간대 사진만 골라 기기 안에서 정리해요",
+                    text = "사진을 고르면 촬영 날짜·시간을 자동으로 읽어 해당 날짜에 누끼로 채워요",
                     fontSize = 11.5.sp,
                     color = AppColors.InkSecondary
                 )
-                Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChipButton(text = datePillText, onClick = { showDateSheet = true })
-                    FilterChipButton(text = "${state.currentWindow.label} ▾", onClick = onCycleWindow)
-                }
             }
             HorizontalDivider(color = AppColors.BorderHairline)
 
@@ -204,7 +176,7 @@ fun ImportScreen(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                if (!hasGalleryPerm && state.rawCandidates.isEmpty()) {
+                if (state.rawCandidates.isEmpty()) {
                     item {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -213,39 +185,31 @@ fun ImportScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "내 갤러리에서 지난 등원 사진을 불러올 수 있어요",
-                                    fontSize = 13.sp,
+                                    text = "갤러리 사진만 고르면 날짜·시간을 바로 표기해드려요",
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = AppColors.InkPrimary
                                 )
                                 Text(
-                                    text = "사진 권한을 허용하면 선택한 날짜와 시간대에 맞는 사진만 자동으로 모아드려요.",
-                                    fontSize = 11.5.sp,
+                                    text = "번거로운 기간·시간대 필터 없이 원하는 사진들을 선택해 주세요. 사진 속 EXIF 촬영일시 정보를 읽어 어느 날짜 사진인지 바로 보여드립니다.",
+                                    fontSize = 12.sp,
                                     color = AppColors.InkSecondary
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
-                                        onClick = { permLauncher.launch(readPerm) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("갤러리 불러오기", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            multiPickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        },
-                                        border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("직접 고르기", color = AppColors.InkPrimary, fontSize = 12.sp)
-                                    }
+                                Button(
+                                    onClick = {
+                                        multiPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                                ) {
+                                    Text("갤러리에서 사진 고르기", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -305,7 +269,7 @@ fun ImportScreen(
                             }
                         }
 
-                        if (classified.readyItems.isEmpty()) {
+                        if (classified.readyItems.isEmpty() && state.rawCandidates.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = AppColors.CardBg,
@@ -313,13 +277,13 @@ fun ImportScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "선택한 날짜와 시간대 안에 바로 넣을 사진이 없어요. 기간이나 시간대를 넓히거나 상단 '+ 사진 고르기'를 눌러보세요.",
+                                    text = "고르신 사진들은 아래 '확인할 사진' 섹션에서 날짜 선택·교체 여부를 확인하고 있어요.",
                                     fontSize = 12.sp,
                                     color = AppColors.InkSecondary,
                                     modifier = Modifier.padding(14.dp)
                                 )
                             }
-                        } else {
+                        } else if (classified.readyItems.isNotEmpty()) {
                             LazyRow(
                                 state = carouselState,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -389,8 +353,8 @@ fun ImportScreen(
                         }
                     }
 
-                    items(classified.existingConflicts, key = { "conflict_${it.dayOfMonth}" }) { conflict ->
-                        val existingRec = state.currentRecords[conflict.dayOfMonth]
+                    items(classified.existingConflicts, key = { "conflict_${it.date}" }) { conflict ->
+                        val existingRec = state.recordsByMonth[YearMonth.from(conflict.date).toString()]?.get(conflict.dayOfMonth)
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = AppColors.CardBg,
@@ -416,7 +380,7 @@ fun ImportScreen(
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable { onSetConflictReplace(conflict.dayOfMonth, false) }
+                                            .clickable { onSetConflictReplace(conflict.date, false) }
                                     ) {
                                         Column(
                                             modifier = Modifier.padding(6.dp),
@@ -455,10 +419,10 @@ fun ImportScreen(
 
                                     ChoiceTileCard(
                                         candidate = conflict.candidate,
-                                        label = "새 후보 · ${conflict.candidate.timeLabel}",
+                                        label = "${conflict.candidate.dateLabel} ${conflict.candidate.timeLabel}",
                                         pillText = if (conflict.replaceWithNew) "바꾸기 선택됨" else "새 사진으로 바꾸기",
                                         chosen = conflict.replaceWithNew,
-                                        onClick = { onSetConflictReplace(conflict.dayOfMonth, true) },
+                                        onClick = { onSetConflictReplace(conflict.date, true) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -531,95 +495,6 @@ fun ImportScreen(
                         }
                     }
                 }
-
-                // Section 3: Collapsible Out-of-window accordion
-                item {
-                    val outList = classified.outOfWindowItems
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = AppColors.CardBg,
-                        border = BorderStroke(1.dp, AppColors.BorderHairline)
-                    ) {
-                        Column {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onToggleOutExpanded() }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "시간대 밖 사진 ${outList.size}장 · ${if (state.outOfWindowExpanded) "접기" else "보기"}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = AppColors.InkSecondary
-                                )
-                                Icon(
-                                    imageVector = if (state.outOfWindowExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = null,
-                                    tint = AppColors.InkSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            if (state.outOfWindowExpanded) {
-                                HorizontalDivider(color = AppColors.BorderHairline)
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(AppColors.BgPaper)
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "설정한 등원 시간대(${state.currentWindow.label}) 밖의 사진은 제외될 뿐 삭제되지 않아요.",
-                                        fontSize = 11.sp,
-                                        color = AppColors.InkSecondary
-                                    )
-                                    if (outList.isEmpty()) {
-                                        Text("현재 설정한 시간대 밖에 제외된 사진이 없어요.", fontSize = 11.sp, color = AppColors.InkSecondary)
-                                    } else {
-                                        outList.forEach { o ->
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = AppColors.CardBg,
-                                                border = BorderStroke(1.dp, AppColors.BorderHairline)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .width(36.dp)
-                                                            .aspectRatio(4f / 5f)
-                                                            .clip(RoundedCornerShape(6.dp))
-                                                            .background(AppColors.MutedSurface)
-                                                    ) {
-                                                        CandidateVisual(candidate = o, modifier = Modifier.fillMaxSize())
-                                                    }
-                                                    Column {
-                                                        Text(
-                                                            text = "${o.dateLabel} ${o.timeLabel}",
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = AppColors.InkPrimary
-                                                        )
-                                                        Text("기준 시간대 밖 · 보관함에서 제외됨", fontSize = 10.5.sp, color = AppColors.InkSecondary)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // Fixed Bottom CTA Bar
@@ -646,115 +521,6 @@ fun ImportScreen(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
-                }
-            }
-        }
-
-        // Date Range Bottom Sheet
-        if (showDateSheet) {
-            var draftPresetId by remember { mutableStateOf(state.datePresetId) }
-            var draftStart by remember { mutableStateOf(state.dateStart) }
-            var draftEnd by remember { mutableStateOf(state.dateEnd) }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.44f))
-                    .clickable { showDateSheet = false },
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = AppColors.BgPaper,
-                    border = BorderStroke(1.dp, AppColors.BorderHairline),
-                    modifier = Modifier
-                        .padding(10.dp)
-                        .fillMaxWidth()
-                        .clickable(enabled = false) {}
-                ) {
-                    Column(
-                        modifier = Modifier.padding(15.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column {
-                            Text("불러올 날짜 범위", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
-                            Text("기본은 최근 7일이에요. 직접 기간을 조정할 수도 있어요.", fontSize = 11.5.sp, color = AppColors.InkSecondary)
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.datePresets.chunked(2).forEach { rowPresets ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    rowPresets.forEach { preset ->
-                                        val active = draftPresetId == preset.id
-                                        Surface(
-                                            shape = RoundedCornerShape(11.dp),
-                                            color = if (active) AppColors.Terracotta else AppColors.CardBg,
-                                            border = if (active) null else BorderStroke(1.dp, AppColors.BorderHairline),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable {
-                                                    draftPresetId = preset.id
-                                                    draftStart = preset.startDate
-                                                    draftEnd = preset.endDate
-                                                }
-                                        ) {
-                                            Text(
-                                                text = preset.label,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (active) Color.White else AppColors.InkPrimary,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.padding(vertical = 10.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DateStepperBox(
-                                label = "시작일",
-                                date = draftStart,
-                                onStep = { delta ->
-                                    draftPresetId = "custom"
-                                    val candidate = draftStart.plusDays(delta)
-                                    draftStart = if (candidate.isAfter(draftEnd)) draftEnd else candidate
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            DateStepperBox(
-                                label = "종료일",
-                                date = draftEnd,
-                                onStep = { delta ->
-                                    draftPresetId = "custom"
-                                    val candidate = draftEnd.plusDays(delta)
-                                    draftEnd = if (candidate.isBefore(draftStart)) draftStart else candidate
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { showDateSheet = false },
-                                border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("닫기", color = AppColors.InkPrimary)
-                            }
-                            Button(
-                                onClick = {
-                                    onApplyDateRange(draftPresetId, draftStart, draftEnd)
-                                    showDateSheet = false
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("적용", color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -815,6 +581,10 @@ fun ImportScreen(
                                 ) {
                                     CandidateVisual(
                                         candidate = phase.current,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    CutoutScanningOverlay(
+                                        modelProgress = state.cutoutModelProgress,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -981,24 +751,6 @@ fun ImportScreen(
 }
 
 @Composable
-private fun FilterChipButton(text: String, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = AppColors.CardBg,
-        border = BorderStroke(1.dp, AppColors.BorderHairline),
-        modifier = Modifier.clickable { onClick() }
-    ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = AppColors.InkPrimary,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        )
-    }
-}
-
-@Composable
 private fun ReadyPhotoCard(
     candidate: ImportCandidate,
     selected: Boolean,
@@ -1055,8 +807,8 @@ private fun ReadyPhotoCard(
                 }
             }
             Spacer(Modifier.height(7.dp))
-            Text("${candidate.dateLabel} ${candidate.timeLabel}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
-            Text(candidate.metaLabel, fontSize = 11.sp, color = AppColors.InkSecondary)
+            Text(candidate.dateLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
+            Text("${candidate.timeLabel} · ${candidate.metaLabel}", fontSize = 10.5.sp, color = AppColors.Terracotta)
         }
     }
 }
@@ -1102,35 +854,6 @@ private fun ChoiceTileCard(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(vertical = 5.dp)
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DateStepperBox(
-    label: String,
-    date: LocalDate,
-    onStep: (Long) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val fmt = remember { DateTimeFormatter.ofPattern("MM.dd") }
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = AppColors.CardBg,
-        border = BorderStroke(1.dp, AppColors.BorderHairline),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.InkSecondary)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("‹", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onStep(-1) }.padding(horizontal = 6.dp))
-                Text(date.format(fmt), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
-                Text("›", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onStep(1) }.padding(horizontal = 6.dp))
             }
         }
     }

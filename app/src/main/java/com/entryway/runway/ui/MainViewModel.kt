@@ -111,9 +111,17 @@ data class MainUiState(
     val guidesOn: Boolean = true,
     val ghostAlpha: Float = 0.24f,
     val timerOn: Boolean = false,
+    val pendingCameraTargetDate: LocalDate? = null,
     val pendingCapture: Bitmap? = null,
     val isCapturingCutout: Boolean = false,
     val captureCutoutError: String? = null,
+    // Background Cutout on Calendar
+    val bgCutoutMonthKey: String? = null,
+    val bgCutoutDay: Int? = null,
+    val bgCutoutFailedDate: LocalDate? = null,
+    val bgCutoutFailedOriginalPath: String? = null,
+    val bgCutoutFailedTimeLabel: String? = null,
+    val bgCutoutErrorMessage: String? = null,
     // Import
     val hasGalleryPermission: Boolean = false,
     val datePresets: List<ImportDatePreset> = emptyList(),
@@ -124,7 +132,7 @@ data class MainUiState(
     val rawCandidates: List<ImportCandidate> = emptyList(),
     val unselectedCandidateIds: Set<String> = emptySet(),
     val sameDayChoices: Map<LocalDate, String> = emptyMap(),
-    val replaceExistingDays: Set<Int> = emptySet(),
+    val replaceExistingDates: Set<LocalDate> = emptySet(),
     val undatedAssignments: Map<String, LocalDate> = emptyMap(),
     val outOfWindowExpanded: Boolean = false,
     val classifiedImport: ClassifiedImportResult = ClassifiedImportResult(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
@@ -223,20 +231,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { s ->
                 s.copy(recordsByMonth = loaded).withReclassifiedImport()
             }
-            refreshGalleryCandidates()
             checkForAppUpdate(silent = true)
         }
     }
 
     fun selectTab(tab: MainTab) {
-        _uiState.update { it.copy(activeTab = tab) }
-        if (tab == MainTab.IMPORT) {
-            refreshGalleryCandidates()
+        _uiState.update { cur ->
+            cur.copy(
+                activeTab = tab,
+                pendingCameraTargetDate = if (tab == MainTab.CAMERA) cur.pendingCameraTargetDate else null
+            )
         }
         if (tab == MainTab.RUNWAY) {
             syncRunwayAutoplay()
         } else {
             runwayJob?.cancel()
+        }
+    }
+
+    fun openCameraForDate(date: LocalDate?) {
+        runwayJob?.cancel()
+        _uiState.update {
+            it.copy(
+                activeTab = MainTab.CAMERA,
+                pendingCameraTargetDate = date,
+                pendingCapture = null,
+                isCapturingCutout = false,
+                captureCutoutError = null
+            )
         }
     }
 
@@ -426,14 +448,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveCapturedPhoto(forceOriginal: Boolean = false) {
-        val bmp = _uiState.value.pendingCapture ?: return
+        val st0 = _uiState.value
+        val bmp = st0.pendingCapture ?: return
+        val targetDate = st0.pendingCameraTargetDate ?: LocalDate.now()
+        val targetYm = clampYearMonth(YearMonth.from(targetDate))
+        val targetDay = targetDate.dayOfMonth
+        val monthKey = targetYm.toString()
+        val nowTime = "%02d:%02d".format(LocalTime.now().hour, LocalTime.now().minute)
+        val modelReady = SubjectCutoutEngine.isModelDownloaded(getApplication())
+
+        if (!forceOriginal && modelReady) {
+            // Fast B-plan UX: move directly to Calendar and complete cutout with scanning slot
+            viewModelScope.launch {
+                val origPath = repository.saveOriginalBitmap(bmp, "cam_${monthKey}_$targetDay")
+                _uiState.update {
+                    it.copy(
+                        activeYearMonth = targetYm,
+                        weatherType = seasonForYearMonth(targetYm).defaultWeather,
+                        selectedDay = targetDay,
+                        pendingCapture = null,
+                        pendingCameraTargetDate = null,
+                        isCapturingCutout = false,
+                        captureCutoutError = null,
+                        activeTab = MainTab.CALENDAR,
+                        bgCutoutMonthKey = monthKey,
+                        bgCutoutDay = targetDay,
+                        bgCutoutFailedDate = null,
+                        bgCutoutErrorMessage = null
+                    )
+                }
+
+                val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(
+                    context = getApplication(),
+                    source = bmp,
+                    addStickerBorder = _uiState.value.stickerBorderEnabled,
+                    onModelProgress = { prog ->
+                        _uiState.update {
+                            it.copy(
+                                cutoutModelProgress = if (prog < 1f) prog else null,
+                                isCutoutModelReady = prog >= 1f
+                            )
+                        }
+                    }
+                )
+                if (cutoutRes.isFailure) {
+                    val reason = cutoutRes.exceptionOrNull()?.message
+                    _uiState.update {
+                        it.copy(
+                            bgCutoutMonthKey = null,
+                            bgCutoutDay = null,
+                            cutoutModelProgress = null,
+                            bgCutoutFailedDate = targetDate,
+                            bgCutoutFailedOriginalPath = origPath,
+                            bgCutoutFailedTimeLabel = nowTime,
+                            bgCutoutErrorMessage = reason ?: "기기 내 누끼 분리에 실패했어요."
+                        )
+                    }
+                    return@launch
+                }
+
+                val cutoutPath = repository.saveCutoutBitmap(cutoutRes.getOrThrow(), "cam_${monthKey}_$targetDay")
+                val newRecord = OutfitRecord(targetDay, nowTime, SaveType.CUTOUT, cutoutPath = cutoutPath, originalPath = origPath)
+                val cur = _uiState.value
+                val updatedDayMap = cur.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(targetDay, newRecord) }
+                val updatedAll = cur.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
+                repository.persistAll(updatedAll)
+
+                _uiState.update {
+                    it.copy(
+                        recordsByMonth = updatedAll,
+                        selectedDay = targetDay,
+                        justLandedDay = targetDay,
+                        bgCutoutMonthKey = null,
+                        bgCutoutDay = null
+                    ).withReclassifiedImport()
+                }
+                showCalendarToast("${targetDate.monthValue}월 ${targetDay}일 스티커 완성!")
+                delay(500)
+                _uiState.update { it.copy(justLandedDay = null) }
+            }
+            return
+        }
+
         viewModelScope.launch {
             _uiState.update { it.copy(isCapturingCutout = true, captureCutoutError = null) }
-            val origPath = repository.saveOriginalBitmap(bmp, "cam")
-            val nowDate = LocalDate.now()
-            val nowYm = YearMonth.from(nowDate)
-            val targetDay = nowDate.dayOfMonth
-            val nowTime = "%02d:%02d".format(LocalTime.now().hour, LocalTime.now().minute)
+            val origPath = repository.saveOriginalBitmap(bmp, "cam_${monthKey}_$targetDay")
 
             val newRecord: OutfitRecord = if (forceOriginal) {
                 OutfitRecord(targetDay, nowTime, SaveType.ORIGINAL, originalPath = origPath)
@@ -463,23 +562,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
-                val cutoutPath = repository.saveCutoutBitmap(cutoutRes.getOrThrow(), "cam")
+                val cutoutPath = repository.saveCutoutBitmap(cutoutRes.getOrThrow(), "cam_${monthKey}_$targetDay")
                 OutfitRecord(targetDay, nowTime, SaveType.CUTOUT, cutoutPath = cutoutPath, originalPath = origPath)
             }
 
             val st = _uiState.value
-            val monthKey = nowYm.toString()
             val updatedDayMap = st.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(targetDay, newRecord) }
             val updatedAll = st.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
             repository.persistAll(updatedAll)
 
             _uiState.update {
                 it.copy(
-                    activeYearMonth = nowYm,
+                    activeYearMonth = targetYm,
+                    weatherType = seasonForYearMonth(targetYm).defaultWeather,
                     recordsByMonth = updatedAll,
                     selectedDay = targetDay,
                     justLandedDay = targetDay,
                     pendingCapture = null,
+                    pendingCameraTargetDate = null,
                     isCapturingCutout = false,
                     captureCutoutError = null,
                     activeTab = MainTab.CALENDAR
@@ -487,6 +587,126 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             delay(500)
             _uiState.update { it.copy(justLandedDay = null) }
+        }
+    }
+
+    fun importSinglePhotoForDate(targetDate: LocalDate, uri: Uri) {
+        val targetYm = clampYearMonth(YearMonth.from(targetDate))
+        val monthKey = targetYm.toString()
+        val day = targetDate.dayOfMonth
+
+        viewModelScope.launch {
+            val cand = withContext(Dispatchers.IO) { scanner.candidateFromUri(uri, "cal_${monthKey}_$day") }
+            val bmp = scanner.loadBitmapFromUri(uri)
+            if (bmp == null) {
+                showCalendarToast("사진을 불러오지 못했어요. 다른 사진을 선택해 주세요.")
+                return@launch
+            }
+            val origPath = repository.saveOriginalBitmap(bmp, "cal_${monthKey}_$day")
+            val timeLabel = if (cand.date != null) cand.timeLabel else "%02d:%02d".format(LocalTime.now().hour, LocalTime.now().minute)
+
+            _uiState.update {
+                it.copy(
+                    activeYearMonth = targetYm,
+                    weatherType = seasonForYearMonth(targetYm).defaultWeather,
+                    selectedDay = day,
+                    bgCutoutMonthKey = monthKey,
+                    bgCutoutDay = day,
+                    bgCutoutFailedDate = null,
+                    bgCutoutErrorMessage = null
+                )
+            }
+
+            val cutoutRes = SubjectCutoutEngine.extractForegroundCutout(
+                context = getApplication(),
+                source = bmp,
+                addStickerBorder = _uiState.value.stickerBorderEnabled,
+                onModelProgress = { prog ->
+                    _uiState.update {
+                        it.copy(
+                            cutoutModelProgress = if (prog < 1f) prog else null,
+                            isCutoutModelReady = prog >= 1f
+                        )
+                    }
+                }
+            )
+            if (cutoutRes.isFailure) {
+                val reason = cutoutRes.exceptionOrNull()?.message
+                _uiState.update {
+                    it.copy(
+                        bgCutoutMonthKey = null,
+                        bgCutoutDay = null,
+                        cutoutModelProgress = null,
+                        bgCutoutFailedDate = targetDate,
+                        bgCutoutFailedOriginalPath = origPath,
+                        bgCutoutFailedTimeLabel = timeLabel,
+                        bgCutoutErrorMessage = reason ?: "기기 내 누끼 분리에 실패했어요."
+                    )
+                }
+                return@launch
+            }
+
+            val cutoutPath = repository.saveCutoutBitmap(cutoutRes.getOrThrow(), "cal_${monthKey}_$day")
+            val newRecord = OutfitRecord(day, timeLabel, SaveType.CUTOUT, cutoutPath = cutoutPath, originalPath = origPath)
+            val cur = _uiState.value
+            val updatedDayMap = cur.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(day, newRecord) }
+            val updatedAll = cur.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
+            repository.persistAll(updatedAll)
+
+            _uiState.update {
+                it.copy(
+                    recordsByMonth = updatedAll,
+                    selectedDay = day,
+                    justLandedDay = day,
+                    bgCutoutMonthKey = null,
+                    bgCutoutDay = null
+                ).withReclassifiedImport()
+            }
+            showCalendarToast("${targetDate.monthValue}월 ${day}일 스티커 완성!")
+            delay(500)
+            _uiState.update { it.copy(justLandedDay = null) }
+        }
+    }
+
+    fun confirmBgCutoutSaveOriginal() {
+        val st = _uiState.value
+        val targetDate = st.bgCutoutFailedDate ?: return
+        val origPath = st.bgCutoutFailedOriginalPath ?: return
+        val timeLabel = st.bgCutoutFailedTimeLabel ?: "08:30"
+        val monthKey = YearMonth.from(targetDate).toString()
+        val day = targetDate.dayOfMonth
+
+        val rec = OutfitRecord(day, timeLabel, SaveType.ORIGINAL, originalPath = origPath)
+        val updatedDayMap = st.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(day, rec) }
+        val updatedAll = st.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
+
+        _uiState.update {
+            it.copy(
+                recordsByMonth = updatedAll,
+                selectedDay = day,
+                justLandedDay = day,
+                bgCutoutFailedDate = null,
+                bgCutoutFailedOriginalPath = null,
+                bgCutoutFailedTimeLabel = null,
+                bgCutoutErrorMessage = null
+            ).withReclassifiedImport()
+        }
+        viewModelScope.launch {
+            repository.persistAll(updatedAll)
+            showCalendarToast("${targetDate.monthValue}월 ${day}일에 원본 사진으로 저장했어요")
+            delay(450)
+            _uiState.update { it.copy(justLandedDay = null) }
+        }
+    }
+
+    fun dismissBgCutoutFailure() {
+        _uiState.update {
+            it.copy(
+                bgCutoutFailedDate = null,
+                bgCutoutFailedOriginalPath = null,
+                bgCutoutFailedTimeLabel = null,
+                bgCutoutErrorMessage = null
+            )
         }
     }
 
@@ -553,11 +773,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setConflictReplace(dayOfMonth: Int, replace: Boolean) {
+    fun clearImportCandidates() {
+        _uiState.update {
+            it.copy(
+                rawCandidates = emptyList(),
+                unselectedCandidateIds = emptySet(),
+                sameDayChoices = emptyMap(),
+                replaceExistingDates = emptySet(),
+                undatedAssignments = emptyMap()
+            ).withReclassifiedImport()
+        }
+    }
+
+    fun setConflictReplace(date: LocalDate, replace: Boolean) {
         _uiState.update { st ->
-            val next = st.replaceExistingDays.toMutableSet()
-            if (replace) next.add(dayOfMonth) else next.remove(dayOfMonth)
-            st.copy(replaceExistingDays = next).withReclassifiedImport()
+            val next = st.replaceExistingDates.toMutableSet()
+            if (replace) next.add(date) else next.remove(date)
+            st.copy(replaceExistingDates = next).withReclassifiedImport()
         }
     }
 
@@ -885,19 +1117,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun MainUiState.withReclassifiedImport(): MainUiState {
-        val win = DefaultImportWindows[windowIdx]
-        val existingDays = recordsByMonth[activeYearMonth.toString()].orEmpty().keys
-        val classified = ImportClassifier.classify(
+        val existingByMonth = recordsByMonth.mapValues { it.value.keys }
+        val classified = ImportClassifier.classifySelected(
             candidates = rawCandidates,
-            startDate = dateStart,
-            endDate = dateEnd,
-            startMin = win.startMin,
-            endMin = win.endMin,
-            existingRecordedDays = existingDays,
+            existingRecordedByMonth = existingByMonth,
             sameDayChosenIds = sameDayChoices,
-            replaceExistingDays = replaceExistingDays,
-            undatedAssignedDates = undatedAssignments,
-            targetMonth = activeYearMonth.monthValue
+            replaceExistingDates = replaceExistingDates,
+            undatedAssignedDates = undatedAssignments
         )
         return copy(classifiedImport = classified)
     }

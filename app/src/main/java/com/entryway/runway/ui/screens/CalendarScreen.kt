@@ -1,15 +1,21 @@
 package com.entryway.runway.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +41,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,6 +73,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,6 +87,7 @@ import com.entryway.runway.ui.components.OutfitRecordVisual
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.theme.AppColors
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -102,18 +111,36 @@ fun CalendarScreen(
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onToggleStickerBorder: () -> Unit,
-    onPreDownloadCutoutModel: () -> Unit
+    onPreDownloadCutoutModel: () -> Unit,
+    onImportPhotoForDate: (LocalDate, Uri) -> Unit,
+    onOpenCameraForDate: (LocalDate) -> Unit,
+    onConfirmBgCutoutOriginal: () -> Unit,
+    onDismissBgCutoutFailure: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val season = state.currentSeason
     val records = state.currentRecords
     var showMonthPicker by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
+    var actionMenuDay by remember { mutableStateOf<Int?>(null) }
+    var pendingPickDate by remember { mutableStateOf<LocalDate?>(null) }
 
-    BackHandler(enabled = showMonthPicker || showUpdateSheet || state.pendingDeleteDay != null) {
+    val datePhotoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val targetDate = pendingPickDate
+        pendingPickDate = null
+        if (uri != null && targetDate != null) {
+            onImportPhotoForDate(targetDate, uri)
+        }
+    }
+
+    BackHandler(enabled = showMonthPicker || showUpdateSheet || actionMenuDay != null || state.pendingDeleteDay != null || state.bgCutoutFailedDate != null) {
         when {
             showUpdateSheet -> showUpdateSheet = false
             showMonthPicker -> showMonthPicker = false
+            actionMenuDay != null -> actionMenuDay = null
+            state.bgCutoutFailedDate != null -> onDismissBgCutoutFailure()
             state.pendingDeleteDay != null -> onDismissDelete()
         }
     }
@@ -300,6 +327,7 @@ fun CalendarScreen(
                                 val isJustLanded = day == state.justLandedDay
                                 val isDraggingSource = day == draggingDay
                                 val isDropTarget = day == hoverTargetDay && draggingDay != null && draggingDay != day
+                                val isProcessingBgCutout = state.bgCutoutMonthKey == state.currentMonthKey && state.bgCutoutDay == day
 
                                 CalendarDayCell(
                                     day = day,
@@ -310,8 +338,13 @@ fun CalendarScreen(
                                     isDraggingSource = isDraggingSource,
                                     isDropTarget = isDropTarget,
                                     willSwap = isDropTarget && record != null,
+                                    isProcessingBgCutout = isProcessingBgCutout,
                                     onBoundsUpdated = { rect -> cellBounds[day] = rect },
                                     onTap = { onSelectDay(day) },
+                                    onEmptyLongPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        actionMenuDay = day
+                                    },
                                     onDragStart = { startWindowPos ->
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         draggingDay = day
@@ -347,7 +380,7 @@ fun CalendarScreen(
                                             when {
                                                 overDel -> onDeleteViaDropZone(src)
                                                 target != null && target != src -> onMoveOrSwapDay(src, target)
-                                                !movedFar -> onRequestDeleteDay(src)
+                                                !movedFar -> actionMenuDay = src
                                             }
                                         }
                                     },
@@ -414,6 +447,52 @@ fun CalendarScreen(
                     .offset { IntOffset(relX, relY) }
                     .size(width = 62.dp, height = 78.dp)
             )
+        }
+
+        // Background Cutout Live Progress Pill on Calendar
+        if (state.bgCutoutDay != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = AppColors.CardBg,
+                border = BorderStroke(1.5.dp, AppColors.Terracotta),
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = AppColors.Terracotta,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        val prog = state.cutoutModelProgress
+                        Text(
+                            text = if (prog != null) {
+                                "고품질 누끼 AI 최초 1회 다운로드 중… ${(prog * 100).toInt()}%"
+                            } else {
+                                "${state.bgCutoutDay}일 스티커 정밀하게 오리는 중… ✂"
+                            },
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.InkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "달력을 편하게 구경하고 계시면 금방 스티커가 올라와요",
+                            fontSize = 10.5.sp,
+                            color = AppColors.InkSecondary
+                        )
+                    }
+                }
+            }
         }
 
         // Undo Toast
@@ -484,6 +563,154 @@ fun CalendarScreen(
                 dismissButton = {
                     OutlinedButton(
                         onClick = onDismissDelete,
+                        border = BorderStroke(1.dp, AppColors.BorderHairline)
+                    ) {
+                        Text("취소", color = AppColors.InkPrimary)
+                    }
+                }
+            )
+        }
+
+        // Day Long-Press Registration / Replacement Action Sheet
+        actionMenuDay?.let { menuDay ->
+            val targetDate = season.yearMonth.atDay(menuDay)
+            val existingRecord = records[menuDay]
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.44f))
+                    .clickable { actionMenuDay = null },
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = AppColors.BgPaper,
+                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .fillMaxWidth()
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "${season.yearMonth.year}년 ${season.monthNum}월 ${menuDay}일",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.InkPrimary
+                            )
+                            Text(
+                                text = if (existingRecord == null) {
+                                    "이 날짜에 누끼 스티커로 등록할 방법을 골라주세요."
+                                } else {
+                                    "이 날짜의 기록(${existingRecord.timeLabel})을 바꾸거나 삭제할 수 있어요."
+                                },
+                                fontSize = 11.5.sp,
+                                color = AppColors.InkSecondary
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                actionMenuDay = null
+                                pendingPickDate = targetDate
+                                datePhotoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Text(
+                                text = if (existingRecord == null) "갤러리에서 사진 고르기 (누끼 등록)" else "갤러리 사진으로 교체 (누끼)",
+                                color = Color.White,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                actionMenuDay = null
+                                onOpenCameraForDate(targetDate)
+                            },
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Text(
+                                text = if (existingRecord == null) "지금 촬영해서 이 날짜에 넣기" else "다시 촬영해서 교체",
+                                color = AppColors.InkPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        if (existingRecord != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    actionMenuDay = null
+                                    onRequestDeleteDay(menuDay)
+                                },
+                                border = BorderStroke(1.dp, AppColors.DangerRed.copy(alpha = 0.5f)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text(
+                                    text = "이 날짜 기록 삭제",
+                                    color = AppColors.DangerRed,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        TextButton(
+                            onClick = { actionMenuDay = null },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text("닫기", color = AppColors.InkSecondary, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Background Cutout Failure Explicit Fallback Dialog
+        state.bgCutoutFailedDate?.let { failDate ->
+            AlertDialog(
+                onDismissRequest = onDismissBgCutoutFailure,
+                containerColor = AppColors.BgPaper,
+                title = {
+                    Text(
+                        text = "${failDate.monthValue}월 ${failDate.dayOfMonth}일 누끼를 따지 못했어요",
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.InkPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = "${state.bgCutoutErrorMessage ?: "기기 내 누끼 분리에 실패했어요."}\n원본 사진 그대로 저장할까요?",
+                        fontSize = 12.5.sp,
+                        color = AppColors.InkSecondary
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = onConfirmBgCutoutOriginal,
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta)
+                    ) {
+                        Text("원본으로 저장", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = onDismissBgCutoutFailure,
                         border = BorderStroke(1.dp, AppColors.BorderHairline)
                     ) {
                         Text("취소", color = AppColors.InkPrimary)
@@ -854,8 +1081,10 @@ private fun CalendarDayCell(
     isDraggingSource: Boolean,
     isDropTarget: Boolean,
     willSwap: Boolean,
+    isProcessingBgCutout: Boolean,
     onBoundsUpdated: (Rect) -> Unit,
     onTap: () -> Unit,
+    onEmptyLongPress: () -> Unit,
     onDragStart: (Offset) -> Unit,
     onDragDelta: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -870,11 +1099,11 @@ private fun CalendarDayCell(
     )
 
     val borderColor = when {
-        isDropTarget || isSelected || isDraggingSource -> AppColors.Terracotta
+        isDropTarget || isSelected || isDraggingSource || isProcessingBgCutout -> AppColors.Terracotta
         else -> AppColors.BorderHairline
     }
     val bgColor = when {
-        isDropTarget || isSelected -> AppColors.AccentSoft
+        isDropTarget || isSelected || isProcessingBgCutout -> AppColors.AccentSoft
         record != null -> AppColors.CardBg
         else -> AppColors.CardBg.copy(alpha = 0.68f)
     }
@@ -884,7 +1113,7 @@ private fun CalendarDayCell(
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .border(
-                width = if (isSelected || isDropTarget) 1.6.dp else 1.dp,
+                width = if (isSelected || isDropTarget || isProcessingBgCutout) 1.6.dp else 1.dp,
                 color = borderColor,
                 shape = RoundedCornerShape(10.dp)
             )
@@ -894,23 +1123,30 @@ private fun CalendarDayCell(
                 cellWindowTopLeft = Offset(b.left, b.top)
                 onBoundsUpdated(b)
             }
-            .clickable { onTap() }
             .then(
                 if (record != null) {
-                    Modifier.pointerInput(day, record) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { localOffset ->
-                                onDragStart(cellWindowTopLeft + localOffset)
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                onDragDelta(dragAmount)
-                            },
-                            onDragEnd = { onDragEnd() },
-                            onDragCancel = { onDragCancel() }
-                        )
-                    }
-                } else Modifier
+                    Modifier
+                        .clickable { onTap() }
+                        .pointerInput(day, record) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { localOffset ->
+                                    onDragStart(cellWindowTopLeft + localOffset)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onDragDelta(dragAmount)
+                                },
+                                onDragEnd = { onDragEnd() },
+                                onDragCancel = { onDragCancel() }
+                            )
+                        }
+                } else {
+                    @OptIn(ExperimentalFoundationApi::class)
+                    Modifier.combinedClickable(
+                        onClick = onTap,
+                        onLongClick = onEmptyLongPress
+                    )
+                }
             )
             .padding(horizontal = 3.dp, vertical = 3.dp)
     ) {
@@ -919,13 +1155,32 @@ private fun CalendarDayCell(
             fontSize = 10.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
             color = when {
-                isSelected -> AppColors.Terracotta
+                isSelected || isProcessingBgCutout -> AppColors.Terracotta
                 isSunday -> Color(0xFFA65B3E)
                 record != null -> AppColors.InkPrimary
                 else -> AppColors.InkSecondary
             },
             modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 1.dp)
         )
+
+        if (isProcessingBgCutout) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = AppColors.Terracotta,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "✂",
+                    fontSize = 9.sp,
+                    color = AppColors.Terracotta
+                )
+            }
+        }
 
         if (isDropTarget) {
             Surface(

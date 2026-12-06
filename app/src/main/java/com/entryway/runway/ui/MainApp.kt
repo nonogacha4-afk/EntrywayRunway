@@ -103,7 +103,11 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onCheckUpdate = { viewModel.checkForAppUpdate(silent = false) },
                     onInstallUpdate = viewModel::downloadAndInstallUpdate,
                     onToggleStickerBorder = viewModel::toggleStickerBorder,
-                    onPreDownloadCutoutModel = viewModel::preDownloadCutoutModel
+                    onPreDownloadCutoutModel = viewModel::preDownloadCutoutModel,
+                    onImportPhotoForDate = viewModel::importSinglePhotoForDate,
+                    onOpenCameraForDate = viewModel::openCameraForDate,
+                    onConfirmBgCutoutOriginal = viewModel::confirmBgCutoutSaveOriginal,
+                    onDismissBgCutoutFailure = viewModel::dismissBgCutoutFailure
                 )
                 MainTab.CAMERA -> CameraScreen(
                     state = state,
@@ -119,15 +123,12 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                 )
                 MainTab.IMPORT -> ImportScreen(
                     state = state,
-                    onRefreshGallery = viewModel::refreshGalleryCandidates,
                     onAddPickedUris = viewModel::addPickedPhotoUris,
-                    onApplyDateRange = viewModel::applyDateRange,
-                    onCycleWindow = viewModel::cycleImportWindow,
+                    onClearCandidates = viewModel::clearImportCandidates,
                     onToggleReadyItem = viewModel::toggleCandidateSelection,
                     onChooseSameDay = viewModel::chooseSameDayOption,
                     onSetConflictReplace = viewModel::setConflictReplace,
                     onToggleUndatedAssign = viewModel::toggleUndatedAssign,
-                    onToggleOutExpanded = viewModel::toggleOutOfWindowExpanded,
                     onStartBatch = viewModel::startBatchImport,
                     onResolveBatchFailure = viewModel::resolveBatchFailure,
                     onCloseBatchResult = viewModel::closeBatchResultAndGoToCalendar

@@ -76,6 +76,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.entryway.runway.data.OutfitRecord
 import com.entryway.runway.data.SaveType
 import com.entryway.runway.ui.MainUiState
+import com.entryway.runway.ui.components.CutoutScanningOverlay
 import com.entryway.runway.ui.components.OutfitRecordVisual
 import com.entryway.runway.ui.theme.AppColors
 import kotlinx.coroutines.delay
@@ -314,6 +315,24 @@ fun CameraScreen(
                     )
                 }
 
+                state.pendingCameraTargetDate?.let { targetDate ->
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = AppColors.Terracotta.copy(alpha = 0.94f),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 12.dp, top = 16.dp)
+                    ) {
+                        Text(
+                            text = "${targetDate.monthValue}월 ${targetDate.dayOfMonth}일 기록 촬영",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
                 // Opacity slider pill (only when prior record exists)
                 if (state.ghostOn && yesterdayRecord != null) {
                     Surface(
@@ -428,8 +447,11 @@ fun CameraScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        val targetDateLabel = state.pendingCameraTargetDate?.let {
+                            "${it.monthValue}월 ${it.dayOfMonth}일 현관 런웨이 확인"
+                        } ?: "오늘의 현관 런웨이 확인"
                         Text(
-                            text = "오늘의 현관 런웨이 확인",
+                            text = targetDateLabel,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = AppColors.InkPrimary
@@ -448,32 +470,10 @@ fun CameraScreen(
                                 modifier = Modifier.fillMaxSize()
                             )
                             if (state.isCapturingCutout) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.48f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    ) {
-                                        CircularProgressIndicator(color = Color.White)
-                                        val modelProg = state.cutoutModelProgress
-                                        Text(
-                                            text = if (modelProg != null) {
-                                                "고품질 누끼 AI 최초 1회 다운로드 중… ${(modelProg * 100).toInt()}%"
-                                            } else {
-                                                "BiRefNet 고화질 누끼 따는 중…"
-                                            },
-                                            color = Color.White,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                }
+                                CutoutScanningOverlay(
+                                    modelProgress = state.cutoutModelProgress,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
 
@@ -506,7 +506,11 @@ fun CameraScreen(
                                 modifier = Modifier.weight(1.3f)
                             ) {
                                 Text(
-                                    text = if (state.captureCutoutError != null) "원본으로 저장" else "오늘 기록으로 저장",
+                                    text = when {
+                                        state.captureCutoutError != null -> "원본으로 저장"
+                                        state.pendingCameraTargetDate != null -> "${state.pendingCameraTargetDate.monthValue}월 ${state.pendingCameraTargetDate.dayOfMonth}일에 저장"
+                                        else -> "오늘 기록으로 저장"
+                                    },
                                     color = Color.White,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
