@@ -248,7 +248,7 @@ fun CutoutBrushEditorModal(
                 if (aiModelProgress != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "SAM 2.1 AI 모델 준비 중 (${(aiModelProgress * 100).roundToInt()}% · 최초 1회)...",
+                            text = "SAM 2.1 AI 모델 준비 중 (${(aiModelProgress * 100).roundToInt()}% · 약 78MB, 최초 1회)...",
                             fontSize = 11.sp,
                             color = AppColors.Terracotta,
                             fontWeight = FontWeight.SemiBold

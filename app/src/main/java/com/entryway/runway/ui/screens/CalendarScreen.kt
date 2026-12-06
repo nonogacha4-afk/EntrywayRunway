@@ -88,6 +88,7 @@ import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.UpdateUiState
 import com.entryway.runway.ui.components.CutoutScanningOverlay
 import com.entryway.runway.ui.components.OutfitRecordVisual
+import com.entryway.runway.ui.components.PaperDollStand
 import com.entryway.runway.ui.components.randomCutoutCaptions
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.theme.AppColors
@@ -1491,9 +1492,16 @@ private fun SeasonalArtwallStage(
             when (stageMode) {
                 StageViewMode.SINGLE -> {
                     if (heroRecord != null) {
-                        OutfitRecordVisual(
+                        val activeDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
+                        PaperDollStand(
                             record = heroRecord,
                             contentDescription = "오늘의 코디",
+                            landingKey = "${activeDay}_${heroRecord.cutoutPath ?: heroRecord.originalPath}",
+                            interactivePoke = true,
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onStageLongPress(activeDay)
+                            },
                             modifier = Modifier.fillMaxHeight(0.88f)
                         )
                     } else {
@@ -1540,11 +1548,13 @@ private fun SeasonalArtwallStage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.Bottom
                         ) {
-                            shown.forEach { d ->
+                            shown.forEachIndexed { idx, d ->
                                 records[d]?.let { rec ->
-                                    OutfitRecordVisual(
+                                    PaperDollStand(
                                         record = rec,
                                         contentDescription = "${d}일 코디",
+                                        landingKey = "${d}_${rec.cutoutPath ?: rec.originalPath}",
+                                        phaseOffset = idx * 1.15f,
                                         modifier = Modifier.weight(1f, fill = false).fillMaxHeight(0.76f)
                                     )
                                 }
@@ -1580,8 +1590,10 @@ private fun SeasonalArtwallStage(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Bottom
                                 ) {
-                                    OutfitRecordVisual(
+                                    PaperDollStand(
                                         record = rec,
+                                        landingKey = "${label}_${rec.cutoutPath ?: rec.originalPath}",
+                                        phaseOffset = idx * 1.15f,
                                         modifier = Modifier.fillMaxHeight(0.76f)
                                     )
                                     Surface(

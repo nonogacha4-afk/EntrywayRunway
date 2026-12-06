@@ -45,7 +45,7 @@ import com.entryway.runway.data.BackdropVisual
 import com.entryway.runway.data.DefaultRunwayBackdrops
 import com.entryway.runway.data.RunwayMode
 import com.entryway.runway.ui.MainUiState
-import com.entryway.runway.ui.components.OutfitRecordVisual
+import com.entryway.runway.ui.components.PaperDollStand
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.theme.AppColors
 
@@ -174,9 +174,12 @@ fun RunwayScreen(
                     ) {
                         if (state.runwayMode == RunwayMode.WEEK) {
                             if (activeSlide != null) {
-                                OutfitRecordVisual(
+                                PaperDollStand(
                                     record = activeSlide,
                                     contentDescription = "주간 런웨이 코디",
+                                    landingKey = "${activeSlide.day}_${activeSlide.cutoutPath ?: activeSlide.originalPath}",
+                                    catwalkActive = state.runwayPlaying,
+                                    interactivePoke = true,
                                     modifier = Modifier.fillMaxHeight(0.86f)
                                 )
                             } else {
@@ -222,8 +225,10 @@ fun RunwayScreen(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Bottom
                                         ) {
-                                            OutfitRecordVisual(
+                                            PaperDollStand(
                                                 record = rec,
+                                                landingKey = "${label}_${rec.cutoutPath ?: rec.originalPath}",
+                                                phaseOffset = idx * 1.2f,
                                                 modifier = Modifier.fillMaxHeight(0.65f)
                                             )
                                             Spacer(Modifier.height(2.dp))

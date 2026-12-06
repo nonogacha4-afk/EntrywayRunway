@@ -224,10 +224,10 @@ object SubjectCutoutEngine {
     private const val SAM21_SUBDIR = "sam21_tiny"
     private const val SAM21_BASE_URL =
         "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/main/onnx"
-    private const val SAM21_ENC_ONNX = "vision_encoder_int8.onnx"
-    private const val SAM21_ENC_DATA = "vision_encoder_int8.onnx_data"
-    private const val SAM21_DEC_ONNX = "prompt_encoder_mask_decoder_int8.onnx"
-    private const val SAM21_DEC_DATA = "prompt_encoder_mask_decoder_int8.onnx_data"
+    private const val SAM21_ENC_ONNX = "vision_encoder_fp16.onnx"
+    private const val SAM21_ENC_DATA = "vision_encoder_fp16.onnx_data"
+    private const val SAM21_DEC_ONNX = "prompt_encoder_mask_decoder_fp16.onnx"
+    private const val SAM21_DEC_DATA = "prompt_encoder_mask_decoder_fp16.onnx_data"
     private const val SAM21_INPUT_SIZE = 1024
     const val SAM21_MASK_SIZE = 256
 
@@ -283,11 +283,22 @@ object SubjectCutoutEngine {
             File(modelsDir, "$LEGACY_MAGICTOUCH_FILE.part").takeIf { it.exists() }?.delete()
 
             val samDir = File(modelsDir, SAM21_SUBDIR)
+            // Clean up legacy INT8 weights (ConvInteger unsupported on Android ARM64 CPU)
+            listOf(
+                "vision_encoder_int8.onnx",
+                "vision_encoder_int8.onnx_data",
+                "prompt_encoder_mask_decoder_int8.onnx",
+                "prompt_encoder_mask_decoder_int8.onnx_data"
+            ).forEach { oldName ->
+                File(samDir, oldName).takeIf { it.exists() }?.delete()
+                File(samDir, "$oldName.part").takeIf { it.exists() }?.delete()
+            }
+
             val specs = listOf(
-                Triple(SAM21_ENC_ONNX, 200_000L, 0.00f to 0.01f),
-                Triple(SAM21_ENC_DATA, 45_000_000L, 0.01f to 0.85f),
-                Triple(SAM21_DEC_ONNX, 150_000L, 0.85f to 0.86f),
-                Triple(SAM21_DEC_DATA, 7_000_000L, 0.86f to 1.00f)
+                Triple(SAM21_ENC_ONNX, 200_000L, 0.00f to 0.005f),
+                Triple(SAM21_ENC_DATA, 60_000_000L, 0.005f to 0.86f),
+                Triple(SAM21_DEC_ONNX, 150_000L, 0.86f to 0.865f),
+                Triple(SAM21_DEC_DATA, 8_000_000L, 0.865f to 1.00f)
             )
             val readyAll = specs.all { (name, minBytes, _) ->
                 val f = File(samDir, name)

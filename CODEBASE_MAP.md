@@ -1,10 +1,10 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Token-Efficient Line-Indexed Navigation Map (`v1.0.12`). Read this map first and `read_file` only exact target line ranges.
+> Token-Efficient Line-Indexed Navigation Map (`v1.0.13`). Read this map first and `read_file` only exact target line ranges.
 
 ## Build & Manifest
 - `gradle/libs.versions.toml` — Version catalog (AGP 8.9.1, Kotlin 2.1.20, Compose BOM 2025.05.00, CameraX 1.4.2, ONNX Runtime 1.21.0, ML Kit Subject Segmentation 16.0.0-beta1, MediaPipe Tasks Vision 1.0.0, Coil 2.7.0)
-- `app/build.gradle.kts` (`L1–L76`) — `com.entryway.runway`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, `versionCode 13`, `versionName 1.0.12`
+- `app/build.gradle.kts` (`L1–L76`) — `com.entryway.runway`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, `versionCode 14`, `versionName 1.0.13`
 - `app/src/main/AndroidManifest.xml` (`L1–L49`) — `android:largeHeap="true"`, `subject_segment` ML Kit metadata, Permissions + `FileProvider`
 - `app/src/main/res/drawable-nodpi/ic_launcher_foreground.png` — Character-illustrated Sisters & Teddy Bear Adaptive Icon (`432x432` safe-zone, Google Flow `Nano Banana Pro` 2K)
 - `app/src/main/res/drawable-nodpi/ic_cutout_scissors.png` — Transparent watercolor craft scissors (`192x192`, Google Flow)
@@ -18,8 +18,8 @@
 - `app/src/main/java/com/entryway/runway/domain/ImportClassifier.kt` (`L35+`) — `classifySelected` (filter-free cross-month conflict & undated EXIF separation) + legacy `classify`
 - `app/src/main/java/com/entryway/runway/media/GalleryScanner.kt` (`L24+`) — `MediaStore` scan, EXIF `DateTimeOriginal` (`yyyy.MM.dd`), upright orientation decode
 - `app/src/main/java/com/entryway/runway/media/SubjectCutoutEngine.kt`:
-  - `L38–L195`: `CutoutMode`, `ManualEraseStroke`, `SmartTouchStroke`, `Sam2CutoutSession` (Meta SAM 2.1 Hiera-Tiny INT8 ONNX)
-  - `L205–L345`: `modelFile`, `ensureModelDownloaded`, `ensureSam21Downloaded` (4-file INT8 encoder/decoder ~61.8MB), shared `downloadFileWithProgress`
+  - `L38–L195`: `CutoutMode`, `ManualEraseStroke`, `SmartTouchStroke`, `Sam2CutoutSession` (Meta SAM 2.1 Hiera-Tiny FP16 ONNX, ARM64 CPU compatible)
+  - `L205–L345`: `modelFile`, `ensureModelDownloaded`, `ensureSam21Downloaded` (4-file FP16 encoder/decoder ~77.8MB, cleans legacy INT8), shared `downloadFileWithProgress`
   - `L346–L470`: `extractForegroundCutout`, `runGoogleSubjectSegmentation`, `prepareRefineInput`
   - `L471–L760`: `runRmbgInference`, `buildCutoutBitmap`, `computeEuclideanDistanceSq` (`#FFFDF9` paper-sticker border)
   - `L880–L1240`: `applyManualEraseStrokes`, `openSam2Session`, `applyEraseStrokesToMatte`, `buildCutoutFromMatte`, `detectMultipleSubjects`
@@ -28,6 +28,7 @@
 - `ui/theme/Theme.kt` (`L1–L42`) — Editorial palette (`#FAF8F5`, `#FFFFFF`, `#C86D44`, `#EBE6DF`)
 - `ui/components/OutfitImageHelper.kt` — `OutfitRecordVisual`, `CandidateVisual`, `resolveDrawableId`
 - `ui/components/CutoutScanningOverlay.kt` (`L95–L315`) — `randomCutoutCaptions()` (32 shuffled Korean captions, tap-to-next) & `CutoutScanningOverlay` (360° perimeter `ic_cutout_scissors` + falling paper confetti scraps)
+- `ui/components/PaperDollStand.kt` (`L1–L175`) — Zero-distortion acrylic/paper stand physics (elastic landing drop+squash, organic breathing/tilt, Runway catwalk bounce, interactive poke wiggle + shadow)
 - `ui/components/CutoutBrushEditorModal.kt` (`L1–L640`) — Unified Galaxy Image Clipper–style SAM 2.1 editor (`+ 추가` / `- 빼기` / `지우개` / `스티커 보기` + lift spring animation)
 - `ui/MainApp.kt` (`L46–L250`) — Scaffold, Galaxy system `BackHandler`, 4-tab watercolor bottom bar, top-level `CutoutBrushEditorModal` host
 - `ui/MainViewModel.kt`:
@@ -44,7 +45,7 @@
   - `L1371–L1720`: `SeasonalArtwallStage` (long-press opens Cutout Options Menu; tap cycles weather) & `WeatherParticleCanvas`
 - `ui/screens/CameraScreen.kt` (`L87–L602`) — CameraX + `navigationBarsPadding`, target-date pill, guides, `380dp` `ContentScale.Fit` preview + `CutoutScanningOverlay`
 - `ui/screens/ImportScreen.kt` (`L71–L875`) — Filter-free multi-photo picker with EXIF date/time, `360dp` `ContentScale.Fit` `CutoutScanningOverlay`, clickable `BatchPhase.Result` cutout cards for brush editing
-- `ui/screens/RunwayScreen.kt` (`L53–L510`) — `1주 쇼` / `5년 성장`, 7 backdrops + custom backdrop, poster PNG export
+- `ui/screens/RunwayScreen.kt` (`L53–L510`) — `1주 쇼` / `5년 성장`, 7 backdrops + custom backdrop, `PaperDollStand` catwalk & growth physics, poster PNG export
 
 ## Tests
 - `app/src/test/java/com/entryway/runway/ImportClassifierTest.kt` — Unit tests for `classifySelected`, half-open window, date range filter & conflict separation
