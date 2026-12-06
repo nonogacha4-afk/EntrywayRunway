@@ -123,6 +123,7 @@ fun CalendarScreen(
     onConfirmBgCutoutOriginal: () -> Unit,
     onDismissBgCutoutFailure: () -> Unit,
     onRefineDayCutout: (Int) -> Unit,
+    onOpenBrushEditor: (YearMonth, Int) -> Unit,
     onMinimizeBgCutout: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -190,7 +191,7 @@ fun CalendarScreen(
                 growthLineup = state.growthLineup(),
                 onCycleWeather = onCycleWeather,
                 onSelectStageMode = onSetStageMode,
-                onRefineSelectedDay = onRefineDayCutout
+                onStageLongPress = { day -> actionMenuDay = day }
             )
 
             // Month navigation & Weather pill
@@ -741,17 +742,34 @@ fun CalendarScreen(
                             OutlinedButton(
                                 onClick = {
                                     actionMenuDay = null
-                                    onRefineDayCutout(menuDay)
+                                    onOpenBrushEditor(season.yearMonth, menuDay)
                                 },
-                                border = BorderStroke(1.dp, AppColors.Terracotta.copy(alpha = 0.6f)),
+                                border = BorderStroke(1.dp, AppColors.Terracotta),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth().height(44.dp)
                             ) {
                                 Text(
-                                    text = "한 번 더 누끼 따기 (추가 정리)",
+                                    text = "필요 없는 부분 직접 지우기 (브러시 누끼)",
                                     color = AppColors.Terracotta,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    actionMenuDay = null
+                                    onRefineDayCutout(menuDay)
+                                },
+                                border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text(
+                                    text = "AI로 한 번 더 자동 누끼",
+                                    color = AppColors.InkPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
 
@@ -1362,6 +1380,7 @@ private fun CalendarDayCell(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SeasonalArtwallStage(
     seasonBgName: String,
@@ -1374,8 +1393,9 @@ private fun SeasonalArtwallStage(
     growthLineup: List<Pair<String, OutfitRecord>>,
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
-    onRefineSelectedDay: (Int) -> Unit
+    onStageLongPress: (Int) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val bgRes = rememberDrawableId(seasonBgName)
     val sortedKeys = remember(records) { records.keys.sorted() }
     val fallbackDay = sortedKeys.lastOrNull()
@@ -1388,7 +1408,14 @@ private fun SeasonalArtwallStage(
             .clip(RoundedCornerShape(14.dp))
             .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(14.dp))
             .background(AppColors.MutedSurface)
-            .clickable { onCycleWeather() }
+            .combinedClickable(
+                onClick = onCycleWeather,
+                onLongClick = {
+                    val targetDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onStageLongPress(targetDay)
+                }
+            )
     ) {
         if (bgRes != 0) {
             Image(
@@ -1481,40 +1508,11 @@ private fun SeasonalArtwallStage(
             when (stageMode) {
                 StageViewMode.SINGLE -> {
                     if (heroRecord != null) {
-                        val activeDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
                         OutfitRecordVisual(
                             record = heroRecord,
                             contentDescription = "오늘의 코디",
                             modifier = Modifier.fillMaxHeight(0.88f)
                         )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color.White.copy(alpha = 0.92f),
-                            border = BorderStroke(1.dp, AppColors.Terracotta.copy(alpha = 0.5f)),
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(bottom = 2.dp)
-                                .clickable { onRefineSelectedDay(activeDay) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_cutout_scissors),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "추가 누끼",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppColors.Terracotta
-                                )
-                            }
-                        }
                     } else {
                         Surface(
                             shape = RoundedCornerShape(999.dp),

@@ -7,7 +7,10 @@ import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.mlkit.vision.common.InputImage
@@ -34,6 +37,11 @@ enum class CutoutMode(val label: String) {
     QUALITY("품질누끼"),
     SPEED("속도누끼")
 }
+
+data class ManualEraseStroke(
+    val points: List<Pair<Float, Float>>, // normalized (0f..1f, 0f..1f)
+    val radiusFraction: Float             // relative to min(width, height)
+)
 
 /**
  * Memory-safe on-device foreground matting engine supporting:
@@ -692,5 +700,112 @@ object SubjectCutoutEngine {
             mant = mant and 0x3FF
         }
         return java.lang.Float.intBitsToFloat(((h and 0x8000) shl 16) or ((exp or mant) shl 13))
+    }
+
+    /**
+     * Erases user-brushed regions from an existing cutout bitmap and crops tightly around remaining foreground.
+     */
+    suspend fun applyManualEraseStrokes(
+        source: Bitmap,
+        strokes: List<ManualEraseStroke>
+    ): Result<Bitmap> = withContext(Dispatchers.Default) {
+        runCatching {
+            if (strokes.isEmpty()) return@runCatching source
+
+            val argbSource = if (source.config == Bitmap.Config.ARGB_8888) {
+                source
+            } else {
+                source.copy(Bitmap.Config.ARGB_8888, false)
+            }
+            val w = argbSource.width
+            val h = argbSource.height
+            val total = w * h
+            val srcPixels = IntArray(total)
+            argbSource.getPixels(srcPixels, 0, w, 0, 0, w, h)
+            if (argbSource !== source) argbSource.recycle()
+
+            val maskBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(maskBmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            val minDim = min(w, h).toFloat()
+
+            for (stroke in strokes) {
+                if (stroke.points.isEmpty()) continue
+                val radiusPx = (stroke.radiusFraction * minDim).coerceAtLeast(4f)
+                if (stroke.points.size == 1) {
+                    paint.style = Paint.Style.FILL
+                    val p = stroke.points[0]
+                    canvas.drawCircle(p.first * w, p.second * h, radiusPx, paint)
+                } else {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = radiusPx * 2f
+                    val path = Path()
+                    val first = stroke.points[0]
+                    path.moveTo(first.first * w, first.second * h)
+                    for (i in 1 until stroke.points.size) {
+                        val pt = stroke.points[i]
+                        path.lineTo(pt.first * w, pt.second * h)
+                    }
+                    canvas.drawPath(path, paint)
+                }
+            }
+
+            val maskPixels = IntArray(total)
+            maskBmp.getPixels(maskPixels, 0, w, 0, 0, w, h)
+            maskBmp.recycle()
+
+            val outPixels = IntArray(total)
+            var fgPixelCount = 0
+            var minX = w
+            var minY = h
+            var maxX = -1
+            var maxY = -1
+
+            for (i in 0 until total) {
+                val eraseA = (maskPixels[i] ushr 24) and 0xFF
+                val oldA = (srcPixels[i] ushr 24) and 0xFF
+                val newA = if (eraseA == 0) oldA else ((oldA * (255 - eraseA)) / 255).coerceIn(0, 255)
+                outPixels[i] = if (newA == 0) 0 else (srcPixels[i] and 0x00FFFFFF) or (newA shl 24)
+
+                if (newA > 16) {
+                    if (newA > 128) fgPixelCount++
+                    val x = i % w
+                    val y = i / w
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+
+            if (fgPixelCount < 32 || maxX < minX || maxY < minY) {
+                throw IllegalStateException("남은 피사체가 너무 적어요. 지울 부분만 살짝 표시해 주세요.")
+            }
+
+            val pad = 12
+            val cropLeft = max(0, minX - pad)
+            val cropTop = max(0, minY - pad)
+            val cropRight = min(w - 1, maxX + pad)
+            val cropBottom = min(h - 1, maxY + pad)
+            val cropW = cropRight - cropLeft + 1
+            val cropH = cropBottom - cropTop + 1
+
+            val croppedPixels = IntArray(cropW * cropH)
+            for (y in 0 until cropH) {
+                System.arraycopy(
+                    outPixels,
+                    (cropTop + y) * w + cropLeft,
+                    croppedPixels,
+                    y * cropW,
+                    cropW
+                )
+            }
+
+            Bitmap.createBitmap(croppedPixels, cropW, cropH, Bitmap.Config.ARGB_8888)
+        }
     }
 }

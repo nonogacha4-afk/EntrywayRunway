@@ -78,6 +78,7 @@ fun ImportScreen(
     onToggleUndatedAssign: (String) -> Unit,
     onStartBatch: () -> Unit,
     onResolveBatchFailure: (Boolean) -> Unit,
+    onOpenBatchItemBrushEditor: (LocalDate) -> Unit,
     onCloseBatchResult: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -670,7 +671,7 @@ fun ImportScreen(
                             ) {
                                 item {
                                     Text("정리가 끝났어요", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
-                                    Text("저장된 기록과 건너뛴 항목을 나누어 확인해 보세요.", fontSize = 12.sp, color = AppColors.InkSecondary)
+                                    Text("저장된 누끼 카드를 탭하면 필요 없는 부분을 손가락으로 더 지울 수 있어요.", fontSize = 12.sp, color = AppColors.InkSecondary)
                                 }
                                 item {
                                     Text("저장됨 ${phase.saved.size}장", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
@@ -678,11 +679,16 @@ fun ImportScreen(
                                 items(phase.saved.chunked(2)) { pair ->
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         pair.forEach { saved ->
+                                            val canManualEdit = saved.record.saveType == SaveType.CUTOUT
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
                                                 color = AppColors.CardBg,
-                                                border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                                modifier = Modifier.weight(1f)
+                                                border = BorderStroke(1.dp, if (canManualEdit) AppColors.Terracotta.copy(alpha = 0.45f) else AppColors.BorderHairline),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clickable(enabled = canManualEdit) {
+                                                        onOpenBatchItemBrushEditor(saved.targetDate)
+                                                    }
                                             ) {
                                                 Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     Box(
@@ -706,10 +712,10 @@ fun ImportScreen(
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                     Text(
-                                                        text = if (saved.record.saveType == SaveType.CUTOUT) "누끼 저장" else "원본 저장",
+                                                        text = if (canManualEdit) "누끼 저장 · 탭해서 더 지우기" else "원본 저장",
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = if (saved.record.saveType == SaveType.CUTOUT) AppColors.Terracotta else AppColors.InkSecondary
+                                                        color = if (canManualEdit) AppColors.Terracotta else AppColors.InkSecondary
                                                     )
                                                 }
                                             }

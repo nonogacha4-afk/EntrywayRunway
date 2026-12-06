@@ -32,6 +32,7 @@ import com.entryway.runway.domain.ClassifiedImportResult
 import com.entryway.runway.domain.ImportClassifier
 import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.media.GalleryScanner
+import com.entryway.runway.media.ManualEraseStroke
 import com.entryway.runway.media.SubjectCutoutEngine
 import com.entryway.runway.ui.components.resolveDrawableId
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,13 @@ sealed interface BatchPhase {
         val unresolvedLines: List<String>
     ) : BatchPhase
 }
+
+data class CutoutEditTarget(
+    val yearMonth: YearMonth,
+    val day: Int,
+    val bitmap: Bitmap,
+    val fromImportBatch: Boolean
+)
 
 private val MIN_YM: YearMonth = YearMonth.of(2026, 1)
 private val MAX_YM: YearMonth = YearMonth.of(2030, 12)
@@ -126,6 +134,9 @@ data class MainUiState(
     val bgCutoutFailedOriginalPath: String? = null,
     val bgCutoutFailedTimeLabel: String? = null,
     val bgCutoutErrorMessage: String? = null,
+    // Manual Brush Cutout Editor
+    val editingCutoutTarget: CutoutEditTarget? = null,
+    val isApplyingManualErase: Boolean = false,
     // Import
     val hasGalleryPermission: Boolean = false,
     val datePresets: List<ImportDatePreset> = emptyList(),
@@ -820,6 +831,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showCalendarToast("${ym.monthValue}월 ${day}일 추가 누끼 완료! (되돌리기 가능)")
             delay(500)
             _uiState.update { it.copy(justLandedDay = null) }
+        }
+    }
+
+    fun openCutoutBrushEditor(yearMonth: YearMonth, day: Int, fromImportBatch: Boolean = false) {
+        val monthKey = yearMonth.toString()
+        val rec = _uiState.value.recordsByMonth[monthKey]?.get(day) ?: return
+        val sourcePath = rec.cutoutPath ?: rec.originalPath ?: return
+
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(sourcePath) }
+            if (bmp == null) {
+                showCalendarToast("편집할 이미지를 불러오지 못했어요.")
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    editingCutoutTarget = CutoutEditTarget(
+                        yearMonth = yearMonth,
+                        day = day,
+                        bitmap = bmp,
+                        fromImportBatch = fromImportBatch
+                    ),
+                    isApplyingManualErase = false
+                )
+            }
+        }
+    }
+
+    fun dismissCutoutBrushEditor() {
+        _uiState.update {
+            it.copy(
+                editingCutoutTarget = null,
+                isApplyingManualErase = false
+            )
+        }
+    }
+
+    fun applyManualCutoutErase(strokes: List<ManualEraseStroke>) {
+        val target = _uiState.value.editingCutoutTarget ?: return
+        if (strokes.isEmpty()) {
+            dismissCutoutBrushEditor()
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isApplyingManualErase = true) }
+            val eraseRes = SubjectCutoutEngine.applyManualEraseStrokes(target.bitmap, strokes)
+            if (eraseRes.isFailure) {
+                _uiState.update { it.copy(isApplyingManualErase = false) }
+                showCalendarToast(eraseRes.exceptionOrNull()?.message ?: "표시한 부분을 지우지 못했어요.")
+                return@launch
+            }
+
+            val monthKey = target.yearMonth.toString()
+            val cur = _uiState.value
+            val existingRec = cur.recordsByMonth[monthKey]?.get(target.day)
+            if (existingRec == null) {
+                _uiState.update {
+                    it.copy(editingCutoutTarget = null, isApplyingManualErase = false)
+                }
+                return@launch
+            }
+
+            undoRecordsSnapshot = cur.recordsByMonth
+            undoSelectedDay = cur.selectedDay
+
+            val newCutoutPath = repository.saveCutoutBitmap(eraseRes.getOrThrow(), "edit_${monthKey}_${target.day}")
+            val updatedRec = existingRec.copy(saveType = SaveType.CUTOUT, cutoutPath = newCutoutPath)
+            val updatedDayMap = cur.recordsByMonth[monthKey].orEmpty().toMutableMap().apply { put(target.day, updatedRec) }
+            val updatedAll = cur.recordsByMonth.toMutableMap().apply { put(monthKey, updatedDayMap) }
+            repository.persistAll(updatedAll)
+
+            val targetDate = target.yearMonth.atDay(target.day)
+            val updatedBatchPhase = if (target.fromImportBatch && cur.batchPhase is BatchPhase.Result) {
+                val updatedSaved = cur.batchPhase.saved.map { item ->
+                    if (item.targetDate == targetDate) item.copy(record = updatedRec) else item
+                }
+                cur.batchPhase.copy(saved = updatedSaved)
+            } else {
+                cur.batchPhase
+            }
+
+            _uiState.update {
+                it.copy(
+                    recordsByMonth = updatedAll,
+                    batchPhase = updatedBatchPhase,
+                    selectedDay = if (target.fromImportBatch) it.selectedDay else target.day,
+                    justLandedDay = if (target.fromImportBatch) null else target.day,
+                    canUndo = true,
+                    editingCutoutTarget = null,
+                    isApplyingManualErase = false
+                ).withReclassifiedImport()
+            }
+            showCalendarToast("표시한 부분을 깔끔하게 지웠어요!")
+            if (!target.fromImportBatch) {
+                delay(500)
+                _uiState.update { it.copy(justLandedDay = null) }
+            }
         }
     }
 

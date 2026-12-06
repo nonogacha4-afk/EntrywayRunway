@@ -35,19 +35,27 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.entryway.runway.data.MainTab
+import com.entryway.runway.ui.components.CutoutBrushEditorModal
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.screens.CalendarScreen
 import com.entryway.runway.ui.screens.CameraScreen
 import com.entryway.runway.ui.screens.ImportScreen
 import com.entryway.runway.ui.screens.RunwayScreen
 import com.entryway.runway.ui.theme.AppColors
+import java.time.YearMonth
 
 @Composable
 fun MainApp(viewModel: MainViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isCamera = state.activeTab == MainTab.CAMERA
 
-    BackHandler(enabled = state.activeTab != MainTab.CALENDAR) {
+    BackHandler(enabled = state.editingCutoutTarget != null || state.activeTab != MainTab.CALENDAR) {
+        if (state.editingCutoutTarget != null) {
+            if (!state.isApplyingManualErase) {
+                viewModel.dismissCutoutBrushEditor()
+            }
+            return@BackHandler
+        }
         when (state.activeTab) {
             MainTab.CAMERA -> {
                 if (state.pendingCapture != null) {
@@ -110,6 +118,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onConfirmBgCutoutOriginal = viewModel::confirmBgCutoutSaveOriginal,
                     onDismissBgCutoutFailure = viewModel::dismissBgCutoutFailure,
                     onRefineDayCutout = viewModel::refineExistingCutout,
+                    onOpenBrushEditor = { ym, day -> viewModel.openCutoutBrushEditor(ym, day, fromImportBatch = false) },
                     onMinimizeBgCutout = viewModel::minimizeBgCutoutModal
                 )
                 MainTab.CAMERA -> CameraScreen(
@@ -134,6 +143,9 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onToggleUndatedAssign = viewModel::toggleUndatedAssign,
                     onStartBatch = viewModel::startBatchImport,
                     onResolveBatchFailure = viewModel::resolveBatchFailure,
+                    onOpenBatchItemBrushEditor = { date ->
+                        viewModel.openCutoutBrushEditor(YearMonth.from(date), date.dayOfMonth, fromImportBatch = true)
+                    },
                     onCloseBatchResult = viewModel::closeBatchResultAndGoToCalendar
                 )
                 MainTab.RUNWAY -> RunwayScreen(
@@ -146,6 +158,16 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                 )
             }
         }
+    }
+
+    state.editingCutoutTarget?.let { target ->
+        CutoutBrushEditorModal(
+            bitmap = target.bitmap,
+            dateLabel = "${target.yearMonth.monthValue}월 ${target.day}일",
+            isApplying = state.isApplyingManualErase,
+            onDismiss = viewModel::dismissCutoutBrushEditor,
+            onApply = viewModel::applyManualCutoutErase
+        )
     }
 }
 
