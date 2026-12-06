@@ -156,6 +156,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onSelectBackdrop = viewModel::selectRunwayBackdrop,
                     onPickCustomBackdrop = viewModel::setCustomBackdropUri,
                     onTogglePlay = viewModel::toggleRunwayPlay,
+                    onStepSlide = viewModel::stepRunwaySlide,
                     onSavePoster = viewModel::saveRunwayStagePoster
                 )
             }

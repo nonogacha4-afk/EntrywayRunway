@@ -1432,6 +1432,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         syncRunwayAutoplay()
     }
 
+    fun stepRunwaySlide(delta: Int) {
+        _uiState.update { cur ->
+            val count = cur.currentRecords.size
+            if (count <= 1) return@update cur
+            val nextIdx = ((cur.runwaySlideIdx + delta) % count + count) % count
+            cur.copy(runwaySlideIdx = nextIdx)
+        }
+        syncRunwayAutoplay()
+    }
+
     fun saveRunwayStagePoster() {
         val st = _uiState.value
         if (st.currentRecords.isEmpty()) return

@@ -26,6 +26,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -172,6 +175,7 @@ fun EditorialRunwayStage(
     monthNum: Int,
     isPlaying: Boolean,
     shutterSoundEnabled: Boolean,
+    onSwipeStep: (Int) -> Unit = {},
     backgroundContent: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -260,6 +264,7 @@ fun EditorialRunwayStage(
 
     val pokeHopDp = remember { Animatable(0f) }
     val pokeTiltDeg = remember { Animatable(0f) }
+    val currentOnSwipeStep by rememberUpdatedState(onSwipeStep)
 
     LaunchedEffect(records, safeIndex, isPlaying) {
         val currentIdxInActive = slotIndices[activeSlot]
@@ -375,7 +380,24 @@ fun EditorialRunwayStage(
         }
     }
 
-    Box(modifier = modifier) {
+    val swipeModifier = modifier.pointerInput(records.size) {
+        var totalDragX = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { totalDragX = 0f },
+            onHorizontalDrag = { _, dragAmount -> totalDragX += dragAmount },
+            onDragEnd = {
+                val thresholdPx = with(density) { 42.dp.toPx() }
+                if (records.size > 1 && abs(totalDragX) >= thresholdPx) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    currentOnSwipeStep(if (totalDragX < 0f) 1 else -1)
+                }
+                totalDragX = 0f
+            },
+            onDragCancel = { totalDragX = 0f }
+        )
+    }
+
+    Box(modifier = swipeModifier) {
         // Plane 1: Background (continuous Ken Burns zoom + steady DoF blur + tilt parallax)
         val bgBaseMod = Modifier
             .fillMaxSize()

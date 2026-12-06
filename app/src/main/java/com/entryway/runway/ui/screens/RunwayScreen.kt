@@ -57,6 +57,7 @@ fun RunwayScreen(
     onSelectBackdrop: (String) -> Unit,
     onPickCustomBackdrop: (Uri) -> Unit,
     onTogglePlay: () -> Unit,
+    onStepSlide: (Int) -> Unit,
     onSavePoster: () -> Unit
 ) {
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -177,6 +178,7 @@ fun RunwayScreen(
                             monthNum = season.monthNum,
                             isPlaying = state.runwayPlaying,
                             shutterSoundEnabled = state.runwayShutterSoundEnabled,
+                            onSwipeStep = onStepSlide,
                             backgroundContent = { bgMod -> RenderBackdrop(bgMod) },
                             modifier = Modifier.fillMaxSize()
                         )
