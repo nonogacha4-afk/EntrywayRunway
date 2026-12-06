@@ -1,0 +1,187 @@
+package com.entryway.runway.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.entryway.runway.data.MainTab
+import com.entryway.runway.ui.components.rememberDrawableId
+import com.entryway.runway.ui.screens.CalendarScreen
+import com.entryway.runway.ui.screens.CameraScreen
+import com.entryway.runway.ui.screens.ImportScreen
+import com.entryway.runway.ui.screens.RunwayScreen
+import com.entryway.runway.ui.theme.AppColors
+
+@Composable
+fun MainApp(viewModel: MainViewModel = viewModel()) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isCamera = state.activeTab == MainTab.CAMERA
+
+    Scaffold(
+        containerColor = if (isCamera) AppColors.CameraBg else AppColors.BgPaper,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            if (!isCamera) {
+                WatercolorBottomBar(
+                    activeTab = state.activeTab,
+                    onSelectTab = viewModel::selectTab
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .statusBarsPadding()
+        ) {
+            when (state.activeTab) {
+                MainTab.CALENDAR -> CalendarScreen(
+                    state = state,
+                    onStepSeason = viewModel::stepSeason,
+                    onCycleWeather = viewModel::cycleWeather,
+                    onSetStageMode = viewModel::setStageMode,
+                    onSelectDay = viewModel::selectDay,
+                    onRequestDeleteDay = viewModel::requestDeleteDay,
+                    onConfirmDelete = viewModel::confirmDeletePendingDay,
+                    onDismissDelete = viewModel::dismissDeleteModal,
+                    onMoveOrSwapDay = viewModel::moveOrSwapDay,
+                    onDeleteViaDropZone = viewModel::deleteDayWithUndo,
+                    onUndo = viewModel::undoCalendarAction
+                )
+                MainTab.CAMERA -> CameraScreen(
+                    state = state,
+                    onBackToCalendar = { viewModel.selectTab(MainTab.CALENDAR) },
+                    onOpenImport = { viewModel.selectTab(MainTab.IMPORT) },
+                    onToggleGhost = viewModel::toggleGhost,
+                    onToggleGuides = viewModel::toggleGuides,
+                    onSetGhostAlpha = viewModel::setGhostAlpha,
+                    onToggleTimer = viewModel::toggleTimer,
+                    onPhotoCaptured = viewModel::onPhotoCaptured,
+                    onDismissConfirm = viewModel::dismissCapturePreview,
+                    onSaveShot = viewModel::saveCapturedPhoto
+                )
+                MainTab.IMPORT -> ImportScreen(
+                    state = state,
+                    onRefreshGallery = viewModel::refreshGalleryCandidates,
+                    onApplyDateRange = viewModel::applyDateRange,
+                    onCycleWindow = viewModel::cycleImportWindow,
+                    onToggleReadyItem = viewModel::toggleCandidateSelection,
+                    onChooseSameDay = viewModel::chooseSameDayOption,
+                    onSetConflictReplace = viewModel::setConflictReplace,
+                    onToggleUndatedAssign = viewModel::toggleUndatedAssign,
+                    onToggleOutExpanded = viewModel::toggleOutOfWindowExpanded,
+                    onStartBatch = viewModel::startBatchImport,
+                    onResolveBatchFailure = viewModel::resolveBatchFailure,
+                    onCloseBatchResult = viewModel::closeBatchResultAndGoToCalendar
+                )
+                MainTab.RUNWAY -> RunwayScreen(
+                    state = state,
+                    onSetRunwayMode = viewModel::setRunwayMode,
+                    onSelectBackdrop = viewModel::selectRunwayBackdrop,
+                    onPickCustomBackdrop = viewModel::setCustomBackdropUri,
+                    onTogglePlay = viewModel::toggleRunwayPlay,
+                    onSavePoster = viewModel::saveRunwayStagePoster
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatercolorBottomBar(
+    activeTab: MainTab,
+    onSelectTab: (MainTab) -> Unit
+) {
+    val iconNames = mapOf(
+        MainTab.CALENDAR to "nav_calendar",
+        MainTab.CAMERA to "nav_camera",
+        MainTab.IMPORT to "nav_import",
+        MainTab.RUNWAY to "nav_runway",
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(AppColors.CardBg)
+            .navigationBarsPadding()
+    ) {
+        HorizontalDivider(color = AppColors.BorderHairline)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MainTab.entries.forEach { tab ->
+                val active = tab == activeTab
+                val resId = rememberDrawableId(iconNames[tab])
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectTab(tab) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) AppColors.AccentSoft else Color.Transparent
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (resId != 0) {
+                                Image(
+                                    painter = painterResource(id = resId),
+                                    contentDescription = tab.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .alpha(if (active) 1f else 0.62f)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = tab.label,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) AppColors.Terracotta else AppColors.InkSecondary
+                    )
+                }
+            }
+        }
+    }
+}

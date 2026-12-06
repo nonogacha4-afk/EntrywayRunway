@@ -1,0 +1,823 @@
+package com.entryway.runway.ui.screens
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.entryway.runway.data.OutfitRecord
+import com.entryway.runway.data.SaveType
+import com.entryway.runway.data.StageViewMode
+import com.entryway.runway.data.WeatherType
+import com.entryway.runway.ui.MainUiState
+import com.entryway.runway.ui.components.OutfitRecordVisual
+import com.entryway.runway.ui.components.rememberDrawableId
+import com.entryway.runway.ui.theme.AppColors
+import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+@Composable
+fun CalendarScreen(
+    state: MainUiState,
+    onStepSeason: (Int) -> Unit,
+    onCycleWeather: () -> Unit,
+    onSetStageMode: (StageViewMode) -> Unit,
+    onSelectDay: (Int) -> Unit,
+    onRequestDeleteDay: (Int) -> Unit,
+    onConfirmDelete: () -> Unit,
+    onDismissDelete: () -> Unit,
+    onMoveOrSwapDay: (Int, Int) -> Unit,
+    onDeleteViaDropZone: (Int) -> Unit,
+    onUndo: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val season = state.currentSeason
+    val records = state.currentRecords
+
+    val cellBounds = remember { mutableStateMapOf<Int, Rect>() }
+    var deleteZoneBounds by remember { mutableStateOf<Rect?>(null) }
+
+    var draggingDay by remember { mutableStateOf<Int?>(null) }
+    var dragFingerWindowPos by remember { mutableStateOf(Offset.Zero) }
+    var dragMaxDistance by remember { mutableStateOf(0f) }
+    var hoverTargetDay by remember { mutableStateOf<Int?>(null) }
+    var hoverDeleteZone by remember { mutableStateOf(false) }
+
+    var containerOriginWindow by remember { mutableStateOf(Offset.Zero) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AppColors.BgPaper)
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                containerOriginWindow = Offset(b.left, b.top)
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+        ) {
+            // Top Entryway Artwall Stage
+            SeasonalArtwallStage(
+                seasonBgName = season.bgDrawableName,
+                monthNum = season.monthNum,
+                weather = state.weatherType,
+                stageMode = state.stageMode,
+                selectedDay = state.selectedDay,
+                leadingEmpty = season.leadingEmpty,
+                records = records,
+                onCycleWeather = onCycleWeather,
+                onSelectStageMode = onSetStageMode
+            )
+
+            // Month navigation & Weather pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { onStepSeason(-1) }, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "이전 달",
+                            tint = AppColors.InkSecondary
+                        )
+                    }
+                    Text(
+                        text = season.monthLabel,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.InkPrimary
+                    )
+                    IconButton(onClick = { onStepSeason(1) }, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "다음 달",
+                            tint = AppColors.InkSecondary
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = AppColors.CardBg,
+                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                    modifier = Modifier.clickable { onCycleWeather() }
+                ) {
+                    Text(
+                        text = "${state.weatherType.label} · ${records.size}일",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AppColors.InkSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            // Weekday Headers
+            val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                weekdays.forEachIndexed { index, label ->
+                    Text(
+                        text = label,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (index == 0) Color(0xFFA65B3E) else AppColors.InkSecondary
+                    )
+                }
+            }
+
+            // 7x5 Calendar Grid
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                val totalSlots = 35
+                for (rowIdx in 0 until 5) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        for (colIdx in 0 until 7) {
+                            val slot = rowIdx * 7 + colIdx
+                            val day = slot - season.leadingEmpty + 1
+                            if (day < 1 || day > season.daysInMonth) {
+                                Spacer(modifier = Modifier.weight(1f).fillMaxHeight())
+                            } else {
+                                val record = records[day]
+                                val isSelected = day == state.selectedDay
+                                val isJustLanded = day == state.justLandedDay
+                                val isDraggingSource = day == draggingDay
+                                val isDropTarget = day == hoverTargetDay && draggingDay != null && draggingDay != day
+
+                                CalendarDayCell(
+                                    day = day,
+                                    isSunday = colIdx == 0,
+                                    record = record,
+                                    isSelected = isSelected,
+                                    isJustLanded = isJustLanded,
+                                    isDraggingSource = isDraggingSource,
+                                    isDropTarget = isDropTarget,
+                                    willSwap = isDropTarget && record != null,
+                                    onBoundsUpdated = { rect -> cellBounds[day] = rect },
+                                    onTap = { onSelectDay(day) },
+                                    onDragStart = { startWindowPos ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        draggingDay = day
+                                        dragFingerWindowPos = startWindowPos
+                                        dragMaxDistance = 0f
+                                        hoverTargetDay = null
+                                        hoverDeleteZone = false
+                                    },
+                                    onDragDelta = { delta ->
+                                        dragFingerWindowPos += delta
+                                        dragMaxDistance += delta.getDistance()
+                                        val delRect = deleteZoneBounds
+                                        val overDel = delRect?.contains(dragFingerWindowPos) == true
+                                        hoverDeleteZone = overDel
+                                        if (overDel) {
+                                            hoverTargetDay = null
+                                        } else {
+                                            hoverTargetDay = cellBounds.entries.firstOrNull { (d, r) ->
+                                                d != day && r.contains(dragFingerWindowPos)
+                                            }?.key
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val src = draggingDay
+                                        val target = hoverTargetDay
+                                        val overDel = hoverDeleteZone
+                                        val movedFar = dragMaxDistance >= 18f
+                                        draggingDay = null
+                                        hoverTargetDay = null
+                                        hoverDeleteZone = false
+
+                                        if (src != null) {
+                                            when {
+                                                overDel -> onDeleteViaDropZone(src)
+                                                target != null && target != src -> onMoveOrSwapDay(src, target)
+                                                !movedFar -> onRequestDeleteDay(src)
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        draggingDay = null
+                                        hoverTargetDay = null
+                                        hoverDeleteZone = false
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Delete Drop Zone while dragging
+        if (draggingDay != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .onGloballyPositioned { deleteZoneBounds = it.boundsInWindow() },
+                shape = RoundedCornerShape(12.dp),
+                color = if (hoverDeleteZone) AppColors.DangerRed else AppColors.DangerSoft.copy(alpha = 0.96f),
+                border = BorderStroke(1.5.dp, AppColors.DangerRed)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        tint = if (hoverDeleteZone) Color.White else AppColors.DangerRed,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "여기로 끌어 놓아 삭제",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hoverDeleteZone) Color.White else AppColors.DangerRed
+                    )
+                }
+            }
+        }
+
+        // Floating dragged cutout ghost
+        val activeDragRec = draggingDay?.let { records[it] }
+        if (activeDragRec != null) {
+            val relX = (dragFingerWindowPos.x - containerOriginWindow.x).roundToInt() - 75
+            val relY = (dragFingerWindowPos.y - containerOriginWindow.y).roundToInt() - 120
+            OutfitRecordVisual(
+                record = activeDragRec,
+                contentDescription = "이동 중인 코디",
+                modifier = Modifier
+                    .offset { IntOffset(relX, relY) }
+                    .size(width = 62.dp, height = 78.dp)
+            )
+        }
+
+        // Undo Toast
+        state.calendarToast?.let { toastText ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = AppColors.ToastBg,
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = toastText,
+                        color = AppColors.BgPaper,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (state.canUndo) {
+                        Text(
+                            text = "실행 취소",
+                            color = Color(0xFFF29D74),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .padding(start = 12.dp)
+                                .clickable { onUndo() }
+                        )
+                    }
+                }
+            }
+        }
+
+        // In-place Long-press Delete Confirm Dialog
+        state.pendingDeleteDay?.let { delDay ->
+            AlertDialog(
+                onDismissRequest = onDismissDelete,
+                containerColor = AppColors.BgPaper,
+                title = {
+                    Text(
+                        text = "${season.monthNum}월 ${delDay}일 기록을 삭제할까요?",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.InkPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = "달력에서 누끼 기록만 내려놓고, 원본 사진은 앱 안에 안전하게 보관됩니다.",
+                        fontSize = 13.sp,
+                        color = AppColors.InkSecondary
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = onConfirmDelete,
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.DangerRed)
+                    ) {
+                        Text("삭제", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = onDismissDelete,
+                        border = BorderStroke(1.dp, AppColors.BorderHairline)
+                    ) {
+                        Text("취소", color = AppColors.InkPrimary)
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayCell(
+    day: Int,
+    isSunday: Boolean,
+    record: OutfitRecord?,
+    isSelected: Boolean,
+    isJustLanded: Boolean,
+    isDraggingSource: Boolean,
+    isDropTarget: Boolean,
+    willSwap: Boolean,
+    onBoundsUpdated: (Rect) -> Unit,
+    onTap: () -> Unit,
+    onDragStart: (Offset) -> Unit,
+    onDragDelta: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var cellWindowTopLeft by remember { mutableStateOf(Offset.Zero) }
+    val scale by animateFloatAsState(
+        targetValue = if (isJustLanded) 1.1f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "cellLand"
+    )
+
+    val borderColor = when {
+        isDropTarget || isSelected || isDraggingSource -> AppColors.Terracotta
+        else -> AppColors.BorderHairline
+    }
+    val bgColor = when {
+        isDropTarget || isSelected -> AppColors.AccentSoft
+        record != null -> AppColors.CardBg
+        else -> AppColors.CardBg.copy(alpha = 0.68f)
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .border(
+                width = if (isSelected || isDropTarget) 1.6.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .alpha(if (isDraggingSource) 0.35f else 1f)
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                cellWindowTopLeft = Offset(b.left, b.top)
+                onBoundsUpdated(b)
+            }
+            .clickable { onTap() }
+            .then(
+                if (record != null) {
+                    Modifier.pointerInput(day, record) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { localOffset ->
+                                onDragStart(cellWindowTopLeft + localOffset)
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                onDragDelta(dragAmount)
+                            },
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragCancel() }
+                        )
+                    }
+                } else Modifier
+            )
+            .padding(horizontal = 3.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = day.toString(),
+            fontSize = 10.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+            color = when {
+                isSelected -> AppColors.Terracotta
+                isSunday -> Color(0xFFA65B3E)
+                record != null -> AppColors.InkPrimary
+                else -> AppColors.InkSecondary
+            },
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 1.dp)
+        )
+
+        if (isDropTarget) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = AppColors.Terracotta,
+                modifier = Modifier.align(Alignment.TopEnd)
+            ) {
+                Text(
+                    text = if (willSwap) "바꾸기" else "이동",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                )
+            }
+        }
+
+        if (record != null) {
+            OutfitRecordVisual(
+                record = record,
+                contentDescription = "${day}일 코디",
+                contentScale = if (record.saveType == SaveType.CUTOUT) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(0.92f)
+                    .fillMaxHeight(0.8f * scale)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeasonalArtwallStage(
+    seasonBgName: String,
+    monthNum: Int,
+    weather: WeatherType,
+    stageMode: StageViewMode,
+    selectedDay: Int,
+    leadingEmpty: Int,
+    records: Map<Int, OutfitRecord>,
+    onCycleWeather: () -> Unit,
+    onSelectStageMode: (StageViewMode) -> Unit
+) {
+    val bgRes = rememberDrawableId(seasonBgName)
+    val sortedKeys = remember(records) { records.keys.sorted() }
+    val fallbackDay = if (records.containsKey(6)) 6 else sortedKeys.lastOrNull()
+    val heroRecord = records[selectedDay] ?: fallbackDay?.let { records[it] }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9.4f)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(14.dp))
+            .background(AppColors.MutedSurface)
+            .clickable { onCycleWeather() }
+    ) {
+        if (bgRes != 0) {
+            Image(
+                painter = painterResource(id = bgRes),
+                contentDescription = "계절 현관 무대",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        WeatherParticleCanvas(
+            weather = weather,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Stage Top Bar
+        val memoLabel = when (stageMode) {
+            StageViewMode.SINGLE -> {
+                val labelDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
+                val time = heroRecord?.timeLabel ?: "08:15"
+                "${monthNum}월 ${labelDay}일 · $time"
+            }
+            StageViewMode.GROUP -> {
+                val recent = sortedKeys.takeLast(4)
+                "최근 기록 · ${recent.size}벌"
+            }
+            StageViewMode.GROWTH -> "5년 사이 이만큼 컸어요"
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.White.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, AppColors.BorderHairline)
+            ) {
+                Text(
+                    text = memoLabel,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.InkPrimary,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.White.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, AppColors.BorderHairline)
+            ) {
+                Row(modifier = Modifier.padding(2.dp)) {
+                    StageViewMode.entries.forEach { mode ->
+                        val active = mode == stageMode
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) AppColors.Terracotta else Color.Transparent,
+                            modifier = Modifier.clickable { onSelectStageMode(mode) }
+                        ) {
+                            Text(
+                                text = mode.label,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Color.White else AppColors.InkSecondary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Character Floor Stage
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 10.dp, end = 10.dp, top = 38.dp, bottom = 6.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            when (stageMode) {
+                StageViewMode.SINGLE -> {
+                    if (heroRecord != null) {
+                        OutfitRecordVisual(
+                            record = heroRecord,
+                            contentDescription = "오늘의 코디",
+                            modifier = Modifier.fillMaxHeight(0.88f)
+                        )
+                    }
+                }
+                StageViewMode.GROUP -> {
+                    val slotIdx = selectedDay + leadingEmpty - 1
+                    val weekIdx = slotIdx / 7
+                    val weekStart = weekIdx * 7 - leadingEmpty + 1
+                    val weekEnd = weekStart + 6
+                    val weekDays = sortedKeys.filter { it in weekStart..weekEnd }.take(5)
+                    val shown = if (weekDays.size >= 3) weekDays else sortedKeys.takeLast(4)
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        shown.forEach { d ->
+                            records[d]?.let { rec ->
+                                OutfitRecordVisual(
+                                    record = rec,
+                                    contentDescription = "${d}일 코디",
+                                    modifier = Modifier.weight(1f, fill = false).fillMaxHeight(0.76f)
+                                )
+                            }
+                        }
+                    }
+                }
+                StageViewMode.GROWTH -> {
+                    val heights = listOf(0.46f, 0.54f, 0.63f, 0.72f, 0.82f)
+                    val years = listOf("22", "23", "24", "25", "26")
+                    val imgs = listOf(
+                        OutfitRecord(1, "08:00", SaveType.CUTOUT, "sample_outfit_3"),
+                        OutfitRecord(2, "08:00", SaveType.CUTOUT, "sample_outfit_2"),
+                        OutfitRecord(3, "08:00", SaveType.CUTOUT, "sample_outfit_4"),
+                        OutfitRecord(4, "08:00", SaveType.CUTOUT, "sample_outfit_2"),
+                        heroRecord ?: OutfitRecord(6, "08:15", SaveType.CUTOUT, "sample_outfit_1")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        imgs.forEachIndexed { idx, rec ->
+                            Column(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom
+                            ) {
+                                OutfitRecordVisual(
+                                    record = rec,
+                                    modifier = Modifier.fillMaxHeight(heights[idx])
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (idx == 4) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
+                                    border = if (idx == 4) null else BorderStroke(1.dp, AppColors.BorderHairline)
+                                ) {
+                                    Text(
+                                        text = years[idx],
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (idx == 4) Color.White else AppColors.InkSecondary,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class ParticleSpec(
+    var x: Float,
+    var y: Float,
+    val r: Float,
+    val vy: Float,
+    val vx: Float,
+    var phase: Float
+)
+
+@Composable
+private fun WeatherParticleCanvas(
+    weather: WeatherType,
+    modifier: Modifier = Modifier
+) {
+    if (weather == WeatherType.CLEAR) return
+
+    val particles = remember {
+        List(32) {
+            ParticleSpec(
+                x = Random.nextFloat(),
+                y = Random.nextFloat(),
+                r = 2f + Random.nextFloat() * 3.5f,
+                vy = 0.04f + Random.nextFloat() * 0.06f,
+                vx = (Random.nextFloat() - 0.5f) * 0.02f,
+                phase = Random.nextFloat() * 6.28f
+            )
+        }
+    }
+    var frameTick by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(weather) {
+        while (true) {
+            delay(33L)
+            val dt = 0.033f
+            particles.forEach { p ->
+                when (weather) {
+                    WeatherType.SNOW -> {
+                        p.y += p.vy * dt
+                        p.phase += dt * 1.6f
+                        if (p.y > 1.04f) { p.y = -0.04f; p.x = Random.nextFloat() }
+                    }
+                    WeatherType.RAIN -> {
+                        p.y += (p.vy * 4.2f) * dt
+                        p.x += -0.04f * dt
+                        if (p.y > 1.06f) { p.y = -0.06f; p.x = Random.nextFloat() }
+                    }
+                    WeatherType.BLOSSOM -> {
+                        p.y += (p.vy * 1.3f) * dt
+                        p.x += 0.025f * dt
+                        p.phase += dt * 1.5f
+                        if (p.y > 1.06f || p.x > 1.06f) { p.y = -0.04f; p.x = Random.nextFloat() * 0.9f }
+                    }
+                    WeatherType.CLEAR -> Unit
+                }
+            }
+            frameTick++
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val unusedTick = frameTick
+        val w = size.width
+        val h = size.height
+        particles.forEach { p ->
+            val px = (p.x * w + sin(p.phase) * 6f).coerceIn(0f, w)
+            val py = p.y * h
+            when (weather) {
+                WeatherType.SNOW -> {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.72f),
+                        radius = p.r,
+                        center = Offset(px, py)
+                    )
+                }
+                WeatherType.RAIN -> {
+                    drawLine(
+                        color = Color(0xFFB4C8DA).copy(alpha = 0.6f),
+                        start = Offset(px, py),
+                        end = Offset(px - 4f, py + 16f),
+                        strokeWidth = 2f
+                    )
+                }
+                WeatherType.BLOSSOM -> {
+                    drawCircle(
+                        color = Color(0xFFF4C6C2).copy(alpha = 0.78f),
+                        radius = p.r * 1.15f,
+                        center = Offset(px, py)
+                    )
+                }
+                WeatherType.CLEAR -> Unit
+            }
+        }
+        if (unusedTick < 0) Unit
+    }
+}
