@@ -37,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,6 +83,7 @@ import com.entryway.runway.data.OutfitRecord
 import com.entryway.runway.data.SaveType
 import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
+import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.UpdateUiState
 import com.entryway.runway.ui.components.CutoutScanningOverlay
@@ -116,6 +116,7 @@ fun CalendarScreen(
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onToggleStickerBorder: () -> Unit,
+    onSetCutoutMode: (CutoutMode) -> Unit,
     onPreDownloadCutoutModel: () -> Unit,
     onImportPhotoForDate: (LocalDate, Uri) -> Unit,
     onOpenCameraForDate: (LocalDate) -> Unit,
@@ -268,11 +269,11 @@ fun CalendarScreen(
                             .clickable { showUpdateSheet = true },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_settings_gear),
                             contentDescription = "앱 정보 및 업데이트",
-                            tint = AppColors.InkSecondary,
-                            modifier = Modifier.size(19.dp)
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(23.dp)
                         )
                         if (hasNewUpdate) {
                             Box(
@@ -971,10 +972,53 @@ fun CalendarScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "고품질 누끼 설정 (RMBG-1.4)",
+                                    text = "누끼 방식 · 스티커 설정",
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = AppColors.InkPrimary
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CutoutMode.entries.forEach { mode ->
+                                        val selected = state.cutoutMode == mode
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) AppColors.Terracotta else AppColors.BgPaper,
+                                            border = if (selected) null else BorderStroke(1.dp, AppColors.BorderHairline),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onSetCutoutMode(mode) }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Text(
+                                                    text = mode.label,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (selected) Color.White else AppColors.InkPrimary
+                                                )
+                                                Text(
+                                                    text = if (mode == CutoutMode.QUALITY) "RMBG-1.4 고화질" else "구글 고속 0.3초",
+                                                    fontSize = 10.sp,
+                                                    color = if (selected) Color.White.copy(alpha = 0.9f) else AppColors.InkSecondary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = if (state.cutoutMode == CutoutMode.QUALITY) {
+                                        "옷깃·머리카락·신발 경계까지 가장 정교하게 오려요 (약 1.5~3초)"
+                                    } else {
+                                        "기다리거나 멈춤 없이 빠르게 바로 붙여요 (구글 Subject 엔진)"
+                                    },
+                                    fontSize = 10.5.sp,
+                                    color = AppColors.InkSecondary
                                 )
 
                                 Row(
@@ -1010,51 +1054,53 @@ fun CalendarScreen(
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "누끼 AI 엔진 (약 42MB)",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = AppColors.InkPrimary
-                                        )
-                                        Text(
-                                            text = when {
-                                                state.cutoutModelProgress != null ->
-                                                    "내려받는 중… ${(state.cutoutModelProgress * 100).roundToInt()}%"
-                                                state.isCutoutModelReady -> "기기 저장 완료 · 바로 사용 가능"
-                                                else -> "최초 1회 다운로드 후 오프라인 실행"
-                                            },
-                                            fontSize = 10.5.sp,
-                                            color = if (state.isCutoutModelReady) AppColors.Terracotta else AppColors.InkSecondary
-                                        )
-                                    }
-                                    if (!state.isCutoutModelReady && state.cutoutModelProgress == null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = AppColors.AccentSoft,
-                                            border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                            modifier = Modifier.clickable { onPreDownloadCutoutModel() }
-                                        ) {
+                                if (state.cutoutMode == CutoutMode.QUALITY) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "미리 받기",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = AppColors.Terracotta,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                text = "품질누끼 AI 엔진 (약 42MB)",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = AppColors.InkPrimary
+                                            )
+                                            Text(
+                                                text = when {
+                                                    state.cutoutModelProgress != null ->
+                                                        "내려받는 중… ${(state.cutoutModelProgress * 100).roundToInt()}%"
+                                                    state.isCutoutModelReady -> "기기 저장 완료 · 바로 사용 가능"
+                                                    else -> "최초 1회 다운로드 후 오프라인 실행"
+                                                },
+                                                fontSize = 10.5.sp,
+                                                color = if (state.isCutoutModelReady) AppColors.Terracotta else AppColors.InkSecondary
                                             )
                                         }
-                                    } else if (state.isCutoutModelReady) {
-                                        Text(
-                                            text = "준비됨 ✓",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AppColors.Terracotta
-                                        )
+                                        if (!state.isCutoutModelReady && state.cutoutModelProgress == null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = AppColors.AccentSoft,
+                                                border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                                modifier = Modifier.clickable { onPreDownloadCutoutModel() }
+                                            ) {
+                                                Text(
+                                                    text = "미리 받기",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = AppColors.Terracotta,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                )
+                                            }
+                                        } else if (state.isCutoutModelReady) {
+                                            Text(
+                                                text = "준비됨 ✓",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AppColors.Terracotta
+                                            )
+                                        }
                                     }
                                 }
 

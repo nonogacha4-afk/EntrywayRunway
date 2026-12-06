@@ -30,6 +30,7 @@ import com.entryway.runway.data.WeatherType
 import com.entryway.runway.data.seasonForYearMonth
 import com.entryway.runway.domain.ClassifiedImportResult
 import com.entryway.runway.domain.ImportClassifier
+import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.media.GalleryScanner
 import com.entryway.runway.media.SubjectCutoutEngine
 import com.entryway.runway.ui.components.resolveDrawableId
@@ -147,7 +148,8 @@ data class MainUiState(
     val runwaySlideIdx: Int = 0,
     val runwayPlaying: Boolean = true,
     val runwayToast: String? = null,
-    // Cutout Engine (BiRefNet Lite ONNX + Paper Sticker Border)
+    // Cutout Engine (Quality RMBG-1.4 / Speed ML Kit Subject Segmentation + Paper Sticker Border)
+    val cutoutMode: CutoutMode = CutoutMode.QUALITY,
     val stickerBorderEnabled: Boolean = true,
     val isCutoutModelReady: Boolean = false,
     val cutoutModelProgress: Float? = null,
@@ -460,7 +462,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val nowTime = "%02d:%02d".format(LocalTime.now().hour, LocalTime.now().minute)
         val modelReady = SubjectCutoutEngine.isModelDownloaded(getApplication())
 
-        if (!forceOriginal && modelReady) {
+        if (!forceOriginal && (st0.cutoutMode == CutoutMode.SPEED || modelReady)) {
             // Fast B-plan UX: move directly to Calendar and complete cutout with scanning slot
             viewModelScope.launch {
                 val origPath = repository.saveOriginalBitmap(bmp, "cam_${monthKey}_$targetDay")
@@ -488,6 +490,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     context = getApplication(),
                     source = bmp,
                     addStickerBorder = _uiState.value.stickerBorderEnabled,
+                    mode = _uiState.value.cutoutMode,
                     onModelProgress = { prog ->
                         _uiState.update {
                             it.copy(
@@ -553,6 +556,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     context = getApplication(),
                     source = bmp,
                     addStickerBorder = _uiState.value.stickerBorderEnabled,
+                    mode = _uiState.value.cutoutMode,
                     onModelProgress = { prog ->
                         _uiState.update {
                             it.copy(
@@ -636,6 +640,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 context = getApplication(),
                 source = bmp,
                 addStickerBorder = _uiState.value.stickerBorderEnabled,
+                mode = _uiState.value.cutoutMode,
                 onModelProgress = { prog ->
                     _uiState.update {
                         it.copy(
@@ -767,6 +772,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 source = bmp,
                 addStickerBorder = _uiState.value.stickerBorderEnabled,
                 refinePass = true,
+                mode = _uiState.value.cutoutMode,
                 onModelProgress = { prog ->
                     _uiState.update {
                         it.copy(
@@ -994,6 +1000,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             context = getApplication(),
             source = bmp,
             addStickerBorder = _uiState.value.stickerBorderEnabled,
+            mode = _uiState.value.cutoutMode,
             onModelProgress = { prog ->
                 _uiState.update {
                     it.copy(
@@ -1119,6 +1126,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
     // IN-APP UPDATER
     // ==========================================
+
+    fun setCutoutMode(mode: CutoutMode) {
+        _uiState.update { it.copy(cutoutMode = mode) }
+    }
 
     fun toggleStickerBorder() {
         _uiState.update { it.copy(stickerBorderEnabled = !it.stickerBorderEnabled) }

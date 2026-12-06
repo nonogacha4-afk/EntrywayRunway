@@ -1,13 +1,14 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Token-Efficient Line-Indexed Navigation Map (`v1.0.7`). Read this map first and `read_file` only exact target line ranges.
+> Token-Efficient Line-Indexed Navigation Map (`v1.0.8`). Read this map first and `read_file` only exact target line ranges.
 
 ## Build & Manifest
-- `gradle/libs.versions.toml` — Version catalog (AGP 8.9.1, Kotlin 2.1.20, Compose BOM 2025.05.00, CameraX 1.4.2, ONNX Runtime Android 1.21.0, Coil 2.7.0, ExifInterface 1.4.0)
-- `app/build.gradle.kts` (`L1–L56`) — `com.entryway.runway`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, `versionCode 8`, `versionName 1.0.7`
-- `app/src/main/AndroidManifest.xml` (`L1–L45`) — `android:largeHeap="true"`, Permissions (`INTERNET`, `REQUEST_INSTALL_PACKAGES`, `CAMERA`, `READ_MEDIA_IMAGES`) + `FileProvider`
+- `gradle/libs.versions.toml` — Version catalog (AGP 8.9.1, Kotlin 2.1.20, Compose BOM 2025.05.00, CameraX 1.4.2, ONNX Runtime 1.21.0, ML Kit Subject Segmentation 16.0.0-beta1, Coil 2.7.0)
+- `app/build.gradle.kts` (`L1–L75`) — `com.entryway.runway`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, `versionCode 9`, `versionName 1.0.8`
+- `app/src/main/AndroidManifest.xml` (`L1–L49`) — `android:largeHeap="true"`, `subject_segment` ML Kit metadata, Permissions + `FileProvider`
 - `app/src/main/res/drawable-nodpi/ic_launcher_foreground.png` — Character-illustrated Sisters & Teddy Bear Adaptive Icon (`432x432` safe-zone, Google Flow `Nano Banana Pro` 2K)
-- `app/src/main/res/drawable-nodpi/ic_cutout_scissors.png` — Transparent watercolor craft scissors (`192x192`, Google Flow `Nano Banana Pro`)
+- `app/src/main/res/drawable-nodpi/ic_cutout_scissors.png` — Transparent watercolor craft scissors (`192x192`, Google Flow)
+- `app/src/main/res/drawable-nodpi/ic_settings_gear.png` — Transparent terracotta watercolor cogwheel icon (`128x128`, Google Flow)
 - `app/src/main/java/com/entryway/runway/MainActivity.kt` — Edge-to-edge host activity
 
 ## Domain, Data & Media Layer
@@ -17,8 +18,9 @@
 - `app/src/main/java/com/entryway/runway/domain/ImportClassifier.kt` (`L35+`) — `classifySelected` (filter-free cross-month conflict & undated EXIF separation) + legacy `classify`
 - `app/src/main/java/com/entryway/runway/media/GalleryScanner.kt` (`L24+`) — `MediaStore` scan, EXIF `DateTimeOriginal` (`yyyy.MM.dd`), upright orientation decode
 - `app/src/main/java/com/entryway/runway/media/SubjectCutoutEngine.kt`:
-  - `L57–L132`: `modelFile`, `isModelDownloaded`, `ensureModelDownloaded` (BRIA RMBG-1.4 INT8 `42.3MB`, deletes legacy 109MB BiRefNet)
-  - `L133–L205`: `extractForegroundCutout(..., refinePass)` + `prepareRefineInput` (multi-pass cutout refinement on existing cutout PNGs)
+  - `L38–L42`: `CutoutMode` (`QUALITY` RMBG-1.4 / `SPEED` Google ML Kit Subject Segmentation)
+  - `L60–L135`: `modelFile`, `isModelDownloaded`, `ensureModelDownloaded` (BRIA RMBG-1.4 INT8 `42.3MB`, deletes legacy 109MB BiRefNet)
+  - `L140–L235`: `extractForegroundCutout(..., mode)` + `runGoogleSubjectSegmentation` (ModuleInstall + `foregroundConfidenceMask`) + `prepareRefineInput`
   - `L206–L319`: `runRmbgInference`, `createInputTensor`, `extractNormalizedMatte`
   - `L320–L540`: `buildCutoutBitmap`, `computeEuclideanDistanceSq` (`#FFFDF9` paper-sticker border)
 

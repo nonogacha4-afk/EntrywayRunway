@@ -8,9 +8,15 @@ import ai.onnxruntime.TensorInfo
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.File
@@ -24,12 +30,15 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+enum class CutoutMode(val label: String) {
+    QUALITY("품질누끼"),
+    SPEED("속도누끼")
+}
+
 /**
- * Memory-safe on-device foreground matting engine powered by BRIA RMBG-1.4 (INT8 Quantized ONNX).
- *
- * Weights (~42.3 MB) are downloaded once on demand into `filesDir/models/`, executed inside an
- * ephemeral memory-frugal ONNX Runtime session (immediately closed after each image so native RAM
- * is freed), and finished with an O(W*H) exact Euclidean paper-sticker border (`#FFFDF9`).
+ * Memory-safe on-device foreground matting engine supporting:
+ * - QUALITY (`CutoutMode.QUALITY`): BRIA RMBG-1.4 INT8 ONNX (~42.3 MB)
+ * - SPEED (`CutoutMode.SPEED`): Google ML Kit Subject Segmentation (~0.3s GPU/NPU)
  */
 object SubjectCutoutEngine {
 
@@ -135,30 +144,48 @@ object SubjectCutoutEngine {
         source: Bitmap,
         addStickerBorder: Boolean = true,
         refinePass: Boolean = false,
+        mode: CutoutMode = CutoutMode.QUALITY,
         onModelProgress: (Float) -> Unit = {}
     ): Result<Bitmap> = withContext(Dispatchers.Default) {
         runCatching {
-            val model = ensureModelDownloaded(context, onModelProgress)
             val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
             val inferInput = if (refinePass) prepareRefineInput(working) else working
             try {
-                val rawMatte = inferenceMutex.withLock {
-                    val env = OrtEnvironment.getEnvironment()
-                    val opts = OrtSession.SessionOptions().apply {
-                        setIntraOpNumThreads(2)
-                        setInterOpNumThreads(1)
-                        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                        setCPUArenaAllocator(false)
-                        setMemoryPatternOptimization(false)
-                    }
-                    // Close session immediately after each cutout so native RAM never accumulates
-                    opts.use { sessionOpts ->
-                        env.createSession(model.absolutePath, sessionOpts).use { session ->
-                            runRmbgInference(env, session, inferInput)
+                if (mode == CutoutMode.SPEED) {
+                    runGoogleSubjectSegmentation(
+                        context = context,
+                        working = working,
+                        inferInput = inferInput,
+                        addStickerBorder = addStickerBorder,
+                        refinePass = refinePass
+                    )
+                } else {
+                    val model = ensureModelDownloaded(context, onModelProgress)
+                    val rawMatte = inferenceMutex.withLock {
+                        val env = OrtEnvironment.getEnvironment()
+                        val opts = OrtSession.SessionOptions().apply {
+                            setIntraOpNumThreads(2)
+                            setInterOpNumThreads(1)
+                            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                            setCPUArenaAllocator(false)
+                            setMemoryPatternOptimization(false)
+                        }
+                        // Close session immediately after each cutout so native RAM never accumulates
+                        opts.use { sessionOpts ->
+                            env.createSession(model.absolutePath, sessionOpts).use { session ->
+                                runRmbgInference(env, session, inferInput)
+                            }
                         }
                     }
+                    buildCutoutBitmap(
+                        source = working,
+                        matte = rawMatte,
+                        matteW = MODEL_INPUT_SIZE,
+                        matteH = MODEL_INPUT_SIZE,
+                        addStickerBorder = addStickerBorder,
+                        refinePass = refinePass
+                    )
                 }
-                buildCutoutBitmap(working, rawMatte, addStickerBorder, refinePass)
             } finally {
                 if (inferInput !== working && !inferInput.isRecycled) {
                     inferInput.recycle()
@@ -167,6 +194,52 @@ object SubjectCutoutEngine {
                     working.recycle()
                 }
             }
+        }
+    }
+
+    private suspend fun runGoogleSubjectSegmentation(
+        context: Context,
+        working: Bitmap,
+        inferInput: Bitmap,
+        addStickerBorder: Boolean,
+        refinePass: Boolean
+    ): Bitmap {
+        val options = SubjectSegmenterOptions.Builder()
+            .enableForegroundConfidenceMask()
+            .build()
+        val segmenter = SubjectSegmentation.getClient(options)
+        try {
+            runCatching {
+                val installClient = ModuleInstall.getClient(context)
+                val avail = installClient.areModulesAvailable(segmenter).await()
+                if (!avail.areModulesAvailable()) {
+                    installClient.installModules(
+                        ModuleInstallRequest.newBuilder().addApi(segmenter).build()
+                    ).await()
+                }
+            }
+            val result = segmenter.process(InputImage.fromBitmap(inferInput, 0)).await()
+            val maskBuf = result.foregroundConfidenceMask
+                ?: throw IllegalStateException("구글 고속 누끼 마스크를 생성하지 못했습니다.")
+            val w = working.width
+            val h = working.height
+            val total = w * h
+            val matte = FloatArray(total)
+            maskBuf.rewind()
+            val count = min(total, maskBuf.remaining())
+            for (i in 0 until count) {
+                matte[i] = maskBuf.get()
+            }
+            return buildCutoutBitmap(
+                source = working,
+                matte = matte,
+                matteW = w,
+                matteH = h,
+                addStickerBorder = addStickerBorder,
+                refinePass = refinePass
+            )
+        } finally {
+            segmenter.close()
         }
     }
 
@@ -309,7 +382,9 @@ object SubjectCutoutEngine {
 
     private fun buildCutoutBitmap(
         source: Bitmap,
-        matte1024: FloatArray,
+        matte: FloatArray,
+        matteW: Int,
+        matteH: Int,
         addStickerBorder: Boolean,
         refinePass: Boolean = false
     ): Bitmap {
@@ -325,29 +400,29 @@ object SubjectCutoutEngine {
         var maxX = -1
         var maxY = -1
 
-        val scaleX = (MODEL_INPUT_SIZE - 1).toFloat() / max(1, w - 1)
-        val scaleY = (MODEL_INPUT_SIZE - 1).toFloat() / max(1, h - 1)
+        val scaleX = (matteW - 1).toFloat() / max(1, w - 1)
+        val scaleY = (matteH - 1).toFloat() / max(1, h - 1)
         val edge0 = if (refinePass) 0.36f else 0.25f
         val edge1 = if (refinePass) 0.76f else 0.70f
 
         for (y in 0 until h) {
             val sy = y * scaleY
-            val y0 = sy.toInt().coerceIn(0, MODEL_INPUT_SIZE - 1)
-            val y1 = min(y0 + 1, MODEL_INPUT_SIZE - 1)
+            val y0 = sy.toInt().coerceIn(0, matteH - 1)
+            val y1 = min(y0 + 1, matteH - 1)
             val wy = sy - y0
-            val row0 = y0 * MODEL_INPUT_SIZE
-            val row1 = y1 * MODEL_INPUT_SIZE
+            val row0 = y0 * matteW
+            val row1 = y1 * matteW
 
             for (x in 0 until w) {
                 val sx = x * scaleX
-                val x0 = sx.toInt().coerceIn(0, MODEL_INPUT_SIZE - 1)
-                val x1 = min(x0 + 1, MODEL_INPUT_SIZE - 1)
+                val x0 = sx.toInt().coerceIn(0, matteW - 1)
+                val x1 = min(x0 + 1, matteW - 1)
                 val wx = sx - x0
 
-                val p00 = matte1024[row0 + x0]
-                val p10 = matte1024[row0 + x1]
-                val p01 = matte1024[row1 + x0]
-                val p11 = matte1024[row1 + x1]
+                val p00 = matte[row0 + x0]
+                val p10 = matte[row0 + x1]
+                val p01 = matte[row1 + x0]
+                val p11 = matte[row1 + x1]
 
                 val top = p00 + (p10 - p00) * wx
                 val bottom = p01 + (p11 - p01) * wx
