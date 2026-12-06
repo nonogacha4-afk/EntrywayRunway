@@ -11,18 +11,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.os.ParcelFileDescriptor
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
-import com.google.mediapipe.framework.image.BitmapImageBuilder
-import com.google.mediapipe.framework.image.ByteBufferExtractor
-import com.google.mediapipe.framework.image.MPImage
-import com.google.mediapipe.tasks.components.containers.NormalizedKeypoint
-import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.core.Delegate
-import com.google.mediapipe.tasks.vision.interactivesegmenter.InteractiveSegmenter
-import com.google.mediapipe.tasks.vision.interactivesegmenter.InteractiveSegmenterOptions
-import com.google.mediapipe.tasks.vision.interactivesegmenter.Stroke
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
@@ -33,13 +23,12 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.channels.FileChannel
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -75,133 +64,145 @@ data class DetectedSubjectItem(
     val height: Int
 )
 
+private data class EncodedSam2Embeddings(
+    val emb0: FloatArray,
+    val emb0Shape: LongArray,
+    val emb1: FloatArray,
+    val emb1Shape: LongArray,
+    val emb2: FloatArray,
+    val emb2Shape: LongArray
+)
+
 /**
- * Reusable interactive MagicTouch session for one image:
- * runs encoder once via `setImage()` and lightweight decoder per touch/stroke.
+ * Stateful Meta SAM 2.1 Hiera-Tiny INT8 interactive segmentation session:
+ * runs the image encoder once (`openSam2Session`) then closes the encoder to keep RAM low (~16MB embeddings),
+ * and runs the lightweight mask decoder (~8.9MB) on every tap/point prompt.
  */
-class InteractiveCutoutSession(
-    private val segmenter: InteractiveSegmenter,
+class Sam2CutoutSession(
     val workingBitmap: Bitmap,
-    private val backingResource: AutoCloseable? = null,
-    @Suppress("unused") private val backingBuffer: ByteBuffer? = null
+    private val env: OrtEnvironment,
+    private val decoderSession: OrtSession,
+    private val emb0: FloatArray,
+    private val emb0Shape: LongArray,
+    private val emb1: FloatArray,
+    private val emb1Shape: LongArray,
+    private val emb2: FloatArray,
+    private val emb2Shape: LongArray
 ) : AutoCloseable {
     private val mutex = Mutex()
 
-    suspend fun segmentMask(strokes: List<SmartTouchStroke>): Result<FloatArray> = withContext(Dispatchers.Default) {
+    suspend fun segmentPoints(strokes: List<SmartTouchStroke>): Result<FloatArray> = withContext(Dispatchers.Default) {
         mutex.withLock {
             runCatching {
-                val mpStrokes = strokes.mapNotNull { stroke ->
-                    if (stroke.points.isEmpty()) return@mapNotNull null
-                    Stroke.builder()
-                        .setBrushMode(
-                            if (stroke.mode == SmartStrokeMode.POSITIVE) Stroke.BrushMode.POSITIVE
-                            else Stroke.BrushMode.NEGATIVE
-                        )
-                        .setPoints(
-                            stroke.points.map { pt ->
-                                NormalizedKeypoint.create(pt.first.coerceIn(0f, 1f), pt.second.coerceIn(0f, 1f))
-                            }
-                        )
-                        .setCompleted(true)
-                        .build()
+                val sampled = mutableListOf<Pair<Pair<Float, Float>, Long>>()
+                for (stroke in strokes) {
+                    if (stroke.points.isEmpty()) continue
+                    val label = if (stroke.mode == SmartStrokeMode.POSITIVE) 1L else 0L
+                    if (stroke.points.size == 1) {
+                        sampled.add(stroke.points[0] to label)
+                    } else {
+                        val stepCount = min(5, stroke.points.size)
+                        for (k in 0 until stepCount) {
+                            val idx = ((k.toFloat() / max(1, stepCount - 1)) * (stroke.points.size - 1)).roundToInt()
+                            sampled.add(stroke.points[idx] to label)
+                        }
+                    }
                 }
-                if (mpStrokes.isEmpty()) {
+                if (sampled.isEmpty()) {
                     throw IllegalArgumentException("터치나 선 표시가 비어 있어요.")
                 }
 
-                val mpMask = segmenter.segment(mpStrokes)
+                val n = sampled.size
+                val coordsBuf = ByteBuffer.allocateDirect(n * 2 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                val labelsBuf = ByteBuffer.allocateDirect(n * 8).order(ByteOrder.nativeOrder()).asLongBuffer()
+                for ((pt, lbl) in sampled) {
+                    coordsBuf.put(pt.first.coerceIn(0f, 1f) * 1024f)
+                    coordsBuf.put(pt.second.coerceIn(0f, 1f) * 1024f)
+                    labelsBuf.put(lbl)
+                }
+                coordsBuf.rewind()
+                labelsBuf.rewind()
+
+                val e0Buf = ByteBuffer.allocateDirect(emb0.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                    put(emb0); rewind()
+                }
+                val e1Buf = ByteBuffer.allocateDirect(emb1.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                    put(emb1); rewind()
+                }
+                val e2Buf = ByteBuffer.allocateDirect(emb2.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                    put(emb2); rewind()
+                }
+                val emptyBoxBuf = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+                val tPoints = OnnxTensor.createTensor(env, coordsBuf, longArrayOf(1L, 1L, n.toLong(), 2L))
+                val tLabels = OnnxTensor.createTensor(env, labelsBuf, longArrayOf(1L, 1L, n.toLong()))
+                val tEmb0 = OnnxTensor.createTensor(env, e0Buf, emb0Shape)
+                val tEmb1 = OnnxTensor.createTensor(env, e1Buf, emb1Shape)
+                val tEmb2 = OnnxTensor.createTensor(env, e2Buf, emb2Shape)
+                val tBoxes = if ("input_boxes" in decoderSession.inputNames) {
+                    OnnxTensor.createTensor(env, emptyBoxBuf, longArrayOf(1L, 0L, 4L))
+                } else null
+
                 try {
-                    val matte = extractMpMaskMatte(mpMask, workingBitmap.width, workingBitmap.height)
-                    if (!matte.any { it > 0.35f }) {
-                        throw IllegalStateException("먼저 '+ 남기기'로 남길 아이나 옷 위를 한 번 콕 찍어주세요.")
+                    val inputs = buildMap<String, OnnxTensor> {
+                        put("input_points", tPoints)
+                        put("input_labels", tLabels)
+                        tBoxes?.let { put("input_boxes", it) }
+                        put("image_embeddings.0", tEmb0)
+                        put("image_embeddings.1", tEmb1)
+                        put("image_embeddings.2", tEmb2)
                     }
-                    matte
+                    decoderSession.run(inputs).use { results ->
+                        val iouTensor = (results.get("iou_scores").orElse(null) ?: results.get(0)) as OnnxTensor
+                        val masksTensor = (results.get("pred_masks").orElse(null) ?: results.get(1)) as OnnxTensor
+                        val maskShape = masksTensor.info.shape
+                        val maskW = maskShape.last().toInt().coerceAtLeast(1)
+                        val maskH = maskShape[maskShape.size - 2].toInt().coerceAtLeast(1)
+                        val numMasks = if (maskShape.size >= 3) maskShape[maskShape.size - 3].toInt().coerceAtLeast(1) else 1
+
+                        val iouBuf = iouTensor.floatBuffer
+                        var bestIdx = 0
+                        var bestIou = -Float.MAX_VALUE
+                        val iouCount = min(numMasks, iouBuf.remaining())
+                        for (i in 0 until iouCount) {
+                            val v = iouBuf.get(i)
+                            if (v > bestIou) {
+                                bestIou = v
+                                bestIdx = i
+                            }
+                        }
+
+                        val maskBuf = masksTensor.floatBuffer
+                        val planeSize = maskW * maskH
+                        val offset = bestIdx * planeSize
+                        val matte = FloatArray(planeSize)
+                        val totalRem = maskBuf.remaining()
+                        for (i in 0 until planeSize) {
+                            val idx = offset + i
+                            if (idx >= totalRem) break
+                            val logit = maskBuf.get(idx).coerceIn(-12f, 12f)
+                            matte[i] = 1f / (1f + exp(-logit))
+                        }
+
+                        if (!matte.any { it > 0.45f }) {
+                            throw IllegalStateException("먼저 '+ 추가'로 남길 아이나 옷 위를 한 번 콕 찍어주세요.")
+                        }
+                        matte
+                    }
                 } finally {
-                    runCatching { mpMask.close() }
+                    runCatching { tPoints.close() }
+                    runCatching { tLabels.close() }
+                    runCatching { tBoxes?.close() }
+                    runCatching { tEmb0.close() }
+                    runCatching { tEmb1.close() }
+                    runCatching { tEmb2.close() }
                 }
             }
         }
     }
 
     override fun close() {
-        runCatching { segmenter.close() }
-        runCatching { backingResource?.close() }
-    }
-
-    private fun extractMpMaskMatte(mpMask: MPImage, targetW: Int, targetH: Int): FloatArray {
-        val mw = mpMask.width.coerceAtLeast(1)
-        val mh = mpMask.height.coerceAtLeast(1)
-        val maskTotal = mw * mh
-        val buf = ByteBufferExtractor.extract(mpMask).duplicate().order(ByteOrder.nativeOrder())
-        buf.rewind()
-        val format = mpMask.containedImageProperties.firstOrNull()?.imageFormat ?: MPImage.IMAGE_FORMAT_UNKNOWN
-        val rem = buf.remaining()
-
-        val rawMatte = FloatArray(maskTotal)
-        if (format == MPImage.IMAGE_FORMAT_VEC32F1 || (rem >= maskTotal * 4 && format != MPImage.IMAGE_FORMAT_RGBA)) {
-            val fb = buf.asFloatBuffer()
-            val n = min(maskTotal, fb.remaining())
-            for (i in 0 until n) {
-                rawMatte[i] = fb.get(i).coerceIn(0f, 1f)
-            }
-        } else if (rem >= maskTotal * 4) {
-            for (i in 0 until maskTotal) {
-                val r = buf.get().toInt() and 0xFF
-                buf.get()
-                buf.get()
-                val a = buf.get().toInt() and 0xFF
-                val v = max(r, a)
-                rawMatte[i] = (v / 255f).coerceIn(0f, 1f)
-            }
-        } else {
-            val n = min(maskTotal, rem)
-            var maxByte = 0
-            val rawBytes = IntArray(n)
-            for (i in 0 until n) {
-                val b = buf.get().toInt() and 0xFF
-                rawBytes[i] = b
-                if (b > maxByte) maxByte = b
-            }
-            if (maxByte <= 1) {
-                for (i in 0 until n) {
-                    rawMatte[i] = if (rawBytes[i] > 0) 1f else 0f
-                }
-            } else {
-                for (i in 0 until n) {
-                    rawMatte[i] = (rawBytes[i] / 255f).coerceIn(0f, 1f)
-                }
-            }
-        }
-
-        if (mw == targetW && mh == targetH) {
-            return rawMatte
-        }
-
-        val out = FloatArray(targetW * targetH)
-        val sxScale = (mw - 1).toFloat() / max(1, targetW - 1)
-        val syScale = (mh - 1).toFloat() / max(1, targetH - 1)
-        for (y in 0 until targetH) {
-            val sy = y * syScale
-            val y0 = sy.toInt().coerceIn(0, mh - 1)
-            val y1 = min(y0 + 1, mh - 1)
-            val wy = sy - y0
-            val row0 = y0 * mw
-            val row1 = y1 * mw
-            for (x in 0 until targetW) {
-                val sx = x * sxScale
-                val x0 = sx.toInt().coerceIn(0, mw - 1)
-                val x1 = min(x0 + 1, mw - 1)
-                val wx = sx - x0
-                val p00 = rawMatte[row0 + x0]
-                val p10 = rawMatte[row0 + x1]
-                val p01 = rawMatte[row1 + x0]
-                val p11 = rawMatte[row1 + x1]
-                val top = p00 + (p10 - p00) * wx
-                val bottom = p01 + (p11 - p01) * wx
-                out[y * targetW + x] = (top + (bottom - top) * wy).coerceIn(0f, 1f)
-            }
-        }
-        return out
+        runCatching { decoderSession.close() }
     }
 }
 
@@ -217,12 +218,18 @@ object SubjectCutoutEngine {
     private const val MODEL_DIR = "models"
     private const val MODEL_FILE_NAME = "rmbg_1_4_quantized.onnx"
     private const val LEGACY_BIREFNET_FILE = "birefnet_lite_fp16.onnx"
+    private const val LEGACY_MAGICTOUCH_FILE = "interactive_segmentation.task"
     private const val MIN_VALID_MODEL_BYTES = 35_000_000L
 
-    private const val INTERACTIVE_MODEL_URL =
-        "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/latest/interactive_segmentation.task"
-    private const val INTERACTIVE_MODEL_FILE_NAME = "interactive_segmentation.task"
-    private const val MIN_VALID_INTERACTIVE_MODEL_BYTES = 20_000_000L
+    private const val SAM21_SUBDIR = "sam21_tiny"
+    private const val SAM21_BASE_URL =
+        "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/main/onnx"
+    private const val SAM21_ENC_ONNX = "vision_encoder_int8.onnx"
+    private const val SAM21_ENC_DATA = "vision_encoder_int8.onnx_data"
+    private const val SAM21_DEC_ONNX = "prompt_encoder_mask_decoder_int8.onnx"
+    private const val SAM21_DEC_DATA = "prompt_encoder_mask_decoder_int8.onnx_data"
+    private const val SAM21_INPUT_SIZE = 1024
+    const val SAM21_MASK_SIZE = 256
 
     private const val MODEL_INPUT_SIZE = 1024
     private const val MAX_OUTPUT_DIMENSION = 1080
@@ -246,14 +253,6 @@ object SubjectCutoutEngine {
         return file.exists() && file.length() >= MIN_VALID_MODEL_BYTES
     }
 
-    fun interactiveModelFile(context: Context): File =
-        File(File(context.filesDir, MODEL_DIR), INTERACTIVE_MODEL_FILE_NAME)
-
-    fun isInteractiveModelDownloaded(context: Context): Boolean {
-        val file = interactiveModelFile(context)
-        return file.exists() && file.length() >= MIN_VALID_INTERACTIVE_MODEL_BYTES
-    }
-
     suspend fun ensureModelDownloaded(
         context: Context,
         onProgress: (Float) -> Unit = {}
@@ -274,18 +273,46 @@ object SubjectCutoutEngine {
         }
     }
 
-    suspend fun ensureInteractiveModelDownloaded(
+    suspend fun ensureSam21Downloaded(
         context: Context,
         onProgress: (Float) -> Unit = {}
-    ): File = withContext(Dispatchers.IO) {
+    ): Pair<File, File> = withContext(Dispatchers.IO) {
         downloadMutex.withLock {
-            downloadFileWithProgress(
-                url = INTERACTIVE_MODEL_URL,
-                target = interactiveModelFile(context),
-                minBytes = MIN_VALID_INTERACTIVE_MODEL_BYTES,
-                label = "MagicTouch",
-                onProgress = onProgress
+            val modelsDir = File(context.filesDir, MODEL_DIR)
+            File(modelsDir, LEGACY_MAGICTOUCH_FILE).takeIf { it.exists() }?.delete()
+            File(modelsDir, "$LEGACY_MAGICTOUCH_FILE.part").takeIf { it.exists() }?.delete()
+
+            val samDir = File(modelsDir, SAM21_SUBDIR)
+            val specs = listOf(
+                Triple(SAM21_ENC_ONNX, 200_000L, 0.00f to 0.01f),
+                Triple(SAM21_ENC_DATA, 45_000_000L, 0.01f to 0.85f),
+                Triple(SAM21_DEC_ONNX, 150_000L, 0.85f to 0.86f),
+                Triple(SAM21_DEC_DATA, 7_000_000L, 0.86f to 1.00f)
             )
+            val readyAll = specs.all { (name, minBytes, _) ->
+                val f = File(samDir, name)
+                f.exists() && f.length() >= minBytes
+            }
+            if (readyAll) {
+                onProgress(1f)
+                return@withLock File(samDir, SAM21_ENC_ONNX) to File(samDir, SAM21_DEC_ONNX)
+            }
+
+            for ((name, minBytes, range) in specs) {
+                val target = File(samDir, name)
+                val (startP, endP) = range
+                downloadFileWithProgress(
+                    url = "$SAM21_BASE_URL/$name",
+                    target = target,
+                    minBytes = minBytes,
+                    label = "SAM 2.1",
+                    onProgress = { p ->
+                        onProgress((startP + (endP - startP) * p).coerceIn(0f, 0.99f))
+                    }
+                )
+            }
+            onProgress(1f)
+            File(samDir, SAM21_ENC_ONNX) to File(samDir, SAM21_DEC_ONNX)
         }
     }
 
@@ -1015,15 +1042,17 @@ object SubjectCutoutEngine {
     }
 
     /**
-     * Opens a stateful MediaPipe InteractiveSegmenter session for tap/stroke cutout refinement.
+     * Opens a stateful Meta SAM 2.1 Hiera-Tiny INT8 ONNX session:
+     * runs encoder once, stores lightweight embeddings (~16MB), closes encoder immediately,
+     * and keeps the decoder (~8.9MB) ready for interactive taps.
      */
-    suspend fun openInteractiveSession(
+    suspend fun openSam2Session(
         context: Context,
         source: Bitmap,
         onModelProgress: (Float) -> Unit = {}
-    ): Result<InteractiveCutoutSession> = withContext(Dispatchers.Default) {
+    ): Result<Sam2CutoutSession> = withContext(Dispatchers.Default) {
         runCatching {
-            val modelFile = ensureInteractiveModelDownloaded(context, onModelProgress)
+            val (encFile, decFile) = ensureSam21Downloaded(context, onModelProgress)
             val scaled = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
             val working = if (scaled.config == Bitmap.Config.ARGB_8888) {
                 scaled
@@ -1033,64 +1062,135 @@ object SubjectCutoutEngine {
                 }
             }
 
-            val pfd = runCatching {
-                ParcelFileDescriptor.open(modelFile, ParcelFileDescriptor.MODE_READ_ONLY)
-            }.getOrNull()
+            val resized = if (working.width == SAM21_INPUT_SIZE && working.height == SAM21_INPUT_SIZE) {
+                working
+            } else {
+                Bitmap.createScaledBitmap(working, SAM21_INPUT_SIZE, SAM21_INPUT_SIZE, true)
+            }
+            val planeSize = SAM21_INPUT_SIZE * SAM21_INPUT_SIZE
+            val pixels = IntArray(planeSize)
+            resized.getPixels(pixels, 0, SAM21_INPUT_SIZE, 0, 0, SAM21_INPUT_SIZE, SAM21_INPUT_SIZE)
+            if (resized !== working && !resized.isRecycled) resized.recycle()
 
-            if (pfd != null) {
-                val fdAttempt = runCatching {
-                    val baseOptions = BaseOptions.builder()
-                        .setModelAssetFileDescriptor(pfd.fd)
-                        .setDelegate(Delegate.CPU)
-                        .build()
-                    val options = InteractiveSegmenterOptions.builder()
-                        .setBaseOptions(baseOptions)
-                        .build()
-                    val segmenter = InteractiveSegmenter.createFromOptions(context, options)
-                    try {
-                        segmenter.setImage(BitmapImageBuilder(working).build())
-                        InteractiveCutoutSession(
-                            segmenter = segmenter,
-                            workingBitmap = working,
-                            backingResource = pfd
-                        )
-                    } catch (t: Throwable) {
-                        runCatching { segmenter.close() }
-                        throw t
+            val env = OrtEnvironment.getEnvironment()
+            val encOpts = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(2)
+                setInterOpNumThreads(1)
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                setCPUArenaAllocator(false)
+                setMemoryPatternOptimization(false)
+            }
+
+            val (emb0, emb0Shape, emb1, emb1Shape, emb2, emb2Shape) = inferenceMutex.withLock {
+                encOpts.use { opts ->
+                    env.createSession(encFile.absolutePath, opts).use { encSession ->
+                        val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
+                        val std = floatArrayOf(0.229f, 0.224f, 0.225f)
+                        val byteBuf = ByteBuffer.allocateDirect(3 * planeSize * 4).order(ByteOrder.nativeOrder())
+                        val fb = byteBuf.asFloatBuffer()
+                        for (i in 0 until planeSize) {
+                            val r = ((pixels[i] ushr 16) and 0xFF) / 255f
+                            fb.put(i, (r - mean[0]) / std[0])
+                        }
+                        for (i in 0 until planeSize) {
+                            val g = ((pixels[i] ushr 8) and 0xFF) / 255f
+                            fb.put(planeSize + i, (g - mean[1]) / std[1])
+                        }
+                        for (i in 0 until planeSize) {
+                            val b = (pixels[i] and 0xFF) / 255f
+                            fb.put(2 * planeSize + i, (b - mean[2]) / std[2])
+                        }
+                        fb.rewind()
+
+                        val inputName = encSession.inputNames.firstOrNull() ?: "pixel_values"
+                        val inputShape = longArrayOf(1L, 3L, SAM21_INPUT_SIZE.toLong(), SAM21_INPUT_SIZE.toLong())
+                        OnnxTensor.createTensor(env, fb, inputShape).use { inputTensor ->
+                            encSession.run(mapOf(inputName to inputTensor)).use { results ->
+                                fun readEmb(name: String, idx: Int): Pair<FloatArray, LongArray> {
+                                    val t = (results.get(name).orElse(null) ?: results.get(idx)) as OnnxTensor
+                                    val shape = t.info.shape
+                                    val b = t.floatBuffer
+                                    val arr = FloatArray(b.remaining())
+                                    b.get(arr)
+                                    return arr to shape
+                                }
+                                val (a0, s0) = readEmb("image_embeddings.0", 0)
+                                val (a1, s1) = readEmb("image_embeddings.1", 1)
+                                val (a2, s2) = readEmb("image_embeddings.2", 2)
+                                EncodedSam2Embeddings(a0, s0, a1, s1, a2, s2)
+                            }
+                        }
                     }
                 }
-                if (fdAttempt.isSuccess) {
-                    return@runCatching fdAttempt.getOrThrow()
-                }
-                runCatching { pfd.close() }
             }
 
-            // Fallback: allocateDirect(bytes) keeps native pointer alive for MediaPipe C++
-            val bytes = withContext(Dispatchers.IO) { modelFile.readBytes() }
-            val directBuffer = ByteBuffer.allocateDirect(bytes.size).apply {
-                put(bytes)
-                rewind()
+            val decOpts = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(2)
+                setInterOpNumThreads(1)
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                setCPUArenaAllocator(false)
+                setMemoryPatternOptimization(false)
             }
-            val baseOptions = BaseOptions.builder()
-                .setModelAssetBuffer(directBuffer)
-                .setDelegate(Delegate.CPU)
-                .build()
-            val options = InteractiveSegmenterOptions.builder()
-                .setBaseOptions(baseOptions)
-                .build()
-            val segmenter = InteractiveSegmenter.createFromOptions(context, options)
-            try {
-                segmenter.setImage(BitmapImageBuilder(working).build())
-                InteractiveCutoutSession(
-                    segmenter = segmenter,
-                    workingBitmap = working,
-                    backingBuffer = directBuffer
-                )
-            } catch (t: Throwable) {
-                runCatching { segmenter.close() }
-                throw t
+            val decSession = decOpts.use { opts ->
+                env.createSession(decFile.absolutePath, opts)
+            }
+            Sam2CutoutSession(
+                workingBitmap = working,
+                env = env,
+                decoderSession = decSession,
+                emb0 = emb0,
+                emb0Shape = emb0Shape,
+                emb1 = emb1,
+                emb1Shape = emb1Shape,
+                emb2 = emb2,
+                emb2Shape = emb2Shape
+            )
+        }
+    }
+
+    suspend fun applyEraseStrokesToMatte(
+        matte: FloatArray,
+        matteW: Int,
+        matteH: Int,
+        eraseStrokes: List<ManualEraseStroke>
+    ): FloatArray = withContext(Dispatchers.Default) {
+        if (eraseStrokes.isEmpty()) return@withContext matte
+        val maskBmp = Bitmap.createBitmap(matteW, matteH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(maskBmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val minDim = min(matteW, matteH).toFloat()
+        for (stroke in eraseStrokes) {
+            if (stroke.points.isEmpty()) continue
+            val radiusPx = (stroke.radiusFraction * minDim).coerceAtLeast(2f)
+            if (stroke.points.size == 1) {
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(stroke.points[0].first * matteW, stroke.points[0].second * matteH, radiusPx, paint)
+            } else {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = radiusPx * 2f
+                val path = Path().apply {
+                    moveTo(stroke.points[0].first * matteW, stroke.points[0].second * matteH)
+                    for (i in 1 until stroke.points.size) {
+                        lineTo(stroke.points[i].first * matteW, stroke.points[i].second * matteH)
+                    }
+                }
+                canvas.drawPath(path, paint)
             }
         }
+        val maskPixels = IntArray(matteW * matteH)
+        maskBmp.getPixels(maskPixels, 0, matteW, 0, 0, matteW, matteH)
+        maskBmp.recycle()
+
+        val out = FloatArray(matte.size)
+        for (i in out.indices) {
+            val eraseA = ((maskPixels[i] ushr 24) and 0xFF) / 255f
+            out[i] = (matte[i] * (1f - eraseA)).coerceIn(0f, 1f)
+        }
+        out
     }
 
     suspend fun buildCutoutFromMatte(

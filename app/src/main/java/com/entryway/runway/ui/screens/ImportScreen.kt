@@ -78,6 +78,7 @@ fun ImportScreen(
     onToggleUndatedAssign: (String) -> Unit,
     onStartBatch: () -> Unit,
     onResolveBatchFailure: (Boolean) -> Unit,
+    onOpenBatchFailureSmartCutout: () -> Unit,
     onOpenBatchItemBrushEditor: (LocalDate) -> Unit,
     onCloseBatchResult: () -> Unit
 ) {
@@ -642,6 +643,19 @@ fun ImportScreen(
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
+                                Button(
+                                    onClick = onOpenBatchFailureSmartCutout,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                                ) {
+                                    Text(
+                                        text = "직접 꾹 눌러 따기 (SAM 2.1)",
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         onClick = { onResolveBatchFailure(false) },
@@ -650,12 +664,12 @@ fun ImportScreen(
                                     ) {
                                         Text("이번엔 건너뛰기", color = AppColors.InkPrimary, fontSize = 12.5.sp)
                                     }
-                                    Button(
+                                    OutlinedButton(
                                         onClick = { onResolveBatchFailure(true) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
+                                        border = BorderStroke(1.dp, AppColors.Terracotta.copy(alpha = 0.6f)),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("원본으로 저장", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                        Text("원본으로 저장", color = AppColors.Terracotta, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

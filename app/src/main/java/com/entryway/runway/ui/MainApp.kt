@@ -143,6 +143,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onToggleUndatedAssign = viewModel::toggleUndatedAssign,
                     onStartBatch = viewModel::startBatchImport,
                     onResolveBatchFailure = viewModel::resolveBatchFailure,
+                    onOpenBatchFailureSmartCutout = viewModel::openBatchFailureSamEditor,
                     onOpenBatchItemBrushEditor = { date ->
                         viewModel.openCutoutBrushEditor(YearMonth.from(date), date.dayOfMonth, fromImportBatch = true)
                     },
@@ -173,13 +174,9 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
             aiPreviewWidth = state.aiPreviewWidth,
             aiPreviewHeight = state.aiPreviewHeight,
             isRunningAiTouch = state.isRunningAiTouch,
-            detectedSubjects = state.detectedSubjects,
-            isDetectingSubjects = state.isDetectingSubjects,
             onPrepareAiSession = viewModel::prepareSmartAiSession,
             onRunAiTouchStrokes = viewModel::runSmartAiTouchStrokes,
-            onApplyAiMatte = viewModel::applySmartAiCutout,
-            onDetectSubjects = viewModel::detectSubjectsForEditor,
-            onApplySelectedSubjects = viewModel::applySelectedSubjectsCutout,
+            onApplySmartAi = viewModel::applySmartAiCutout,
             onApplyManualErase = viewModel::applyManualCutoutErase,
             onDismiss = viewModel::dismissCutoutBrushEditor
         )

@@ -749,7 +749,7 @@ fun CalendarScreen(
                                 modifier = Modifier.fillMaxWidth().height(44.dp)
                             ) {
                                 Text(
-                                    text = "AI 스마트 추가 누끼 (터치 · 피사체 선택)",
+                                    text = "꾹 눌러 AI 추가 누끼 (SAM 2.1)",
                                     color = AppColors.Terracotta,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
