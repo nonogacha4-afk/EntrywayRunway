@@ -153,10 +153,16 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                 MainTab.RUNWAY -> RunwayScreen(
                     state = state,
                     onSetRunwayMode = viewModel::setRunwayMode,
+                    onSelectEdition = viewModel::selectRunwayEdition,
                     onSelectBackdrop = viewModel::selectRunwayBackdrop,
+                    onToggleAutoRotateBackdrop = viewModel::toggleRunwayAutoRotateBackdrop,
                     onPickCustomBackdrop = viewModel::setCustomBackdropUri,
+                    onSetTransitionStyle = viewModel::setRunwayTransition,
+                    onSetBackdropBlur = viewModel::setRunwayBackdropBlur,
+                    onSetPeriod = viewModel::setRunwayPeriod,
                     onTogglePlay = viewModel::toggleRunwayPlay,
                     onStepSlide = viewModel::stepRunwaySlide,
+                    onJumpToSlide = viewModel::jumpToRunwaySlide,
                     onSavePoster = viewModel::saveRunwayStagePoster
                 )
             }
