@@ -56,7 +56,11 @@ class OutfitRepository(private val context: Context) {
                         timeLabel = obj.optString("timeLabel", "08:15"),
                         saveType = if (obj.optString("saveType") == SaveType.ORIGINAL.name) SaveType.ORIGINAL else SaveType.CUTOUT,
                         cutoutPath = cutoutPath,
-                        originalPath = originalPath
+                        originalPath = originalPath,
+                        locationLabel = obj.optString("locationLabel").takeIf { it.isNotBlank() },
+                        weatherKey = obj.optString("weatherKey").takeIf { it.isNotBlank() },
+                        weatherLabel = obj.optString("weatherLabel").takeIf { it.isNotBlank() },
+                        tempC = if (obj.has("tempC") && !obj.isNull("tempC")) obj.optInt("tempC") else null
                     )
                     dayMap[record.day] = record
                 }
@@ -85,6 +89,10 @@ class OutfitRepository(private val context: Context) {
                     put("saveType", r.saveType.name)
                     put("cutoutPath", r.cutoutPath ?: "")
                     put("originalPath", r.originalPath ?: "")
+                    put("locationLabel", r.locationLabel ?: "")
+                    put("weatherKey", r.weatherKey ?: "")
+                    put("weatherLabel", r.weatherLabel ?: "")
+                    if (r.tempC != null) put("tempC", r.tempC) else put("tempC", JSONObject.NULL)
                 })
             }
             root.put(monthKey, arr)

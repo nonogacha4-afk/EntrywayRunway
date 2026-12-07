@@ -41,6 +41,7 @@ import com.entryway.runway.domain.ClassifiedImportResult
 import com.entryway.runway.domain.ImportClassifier
 import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.media.GalleryScanner
+import com.entryway.runway.media.LocationWeatherService
 import com.entryway.runway.media.ManualEraseStroke
 import com.entryway.runway.media.Sam2CutoutSession
 import com.entryway.runway.media.SmartTouchStroke
@@ -178,14 +179,16 @@ data class MainUiState(
     val outOfWindowExpanded: Boolean = false,
     val classifiedImport: ClassifiedImportResult = ClassifiedImportResult(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
     val batchPhase: BatchPhase? = null,
-    // Runway 2.0
-    val runwayMode: RunwayMode = RunwayMode.SHOW,
+    // Runway 2.1
+    val runwayMode: RunwayMode = RunwayMode.GROWTH,
     val runwayEdition: MagazineEdition = MagazineEdition.VOGUE,
     val runwayBackdropId: String = "vogue_1",
     val runwayAutoRotateBackdrop: Boolean = true,
     val runwayTransition: RunwayTransitionStyle = RunwayTransitionStyle.DISSOLVE,
     val runwayBackdropBlurDp: Float = 2.4f,
     val runwayPeriod: RunwayPeriod = RunwayPeriod.MONTH,
+    val runwayBeforeAfterMonochrome: Boolean = true,
+    val runwayLookbookInspectItem: RunwayLookItem? = null,
     val customBackdropUri: String? = null,
     val runwaySlideIdx: Int = 0,
     val runwayPlaying: Boolean = true,
@@ -206,16 +209,18 @@ data class MainUiState(
     val currentRecords: Map<Int, OutfitRecord> get() = recordsByMonth[currentMonthKey].orEmpty()
     val currentWindow: ImportWindow get() = DefaultImportWindows[windowIdx]
 
+    fun allChronologicalLooks(): List<RunwayLookItem> {
+        return recordsByMonth.toSortedMap().flatMap { (ymKey, map) ->
+            val ym = runCatching { YearMonth.parse(ymKey) }.getOrElse { activeYearMonth }
+            map.values.sortedBy { it.day }.map { RunwayLookItem(ym, it) }
+        }
+    }
+
     fun runwayShowItems(): List<RunwayLookItem> {
         val monthItems = currentRecords.values.sortedBy { it.day }.map {
             RunwayLookItem(activeYearMonth, it)
         }
-        val allItems by lazy {
-            recordsByMonth.toSortedMap().flatMap { (ymKey, map) ->
-                val ym = runCatching { YearMonth.parse(ymKey) }.getOrElse { activeYearMonth }
-                map.values.sortedBy { it.day }.map { RunwayLookItem(ym, it) }
-            }
-        }
+        val allItems by lazy { allChronologicalLooks() }
         return when (runwayPeriod) {
             RunwayPeriod.WEEK -> (if (monthItems.isNotEmpty()) monthItems else allItems).takeLast(7)
             RunwayPeriod.MONTH -> monthItems
@@ -264,6 +269,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = OutfitRepository(application)
     private val scanner = GalleryScanner(application)
+    private val locationWeatherService = LocationWeatherService(application)
 
     private val today = LocalDate.now()
     private val shortFmt = DateTimeFormatter.ofPattern("MM.dd")
@@ -292,6 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var smartTouchJob: Job? = null
     private var sam2Session: Sam2CutoutSession? = null
     private var failureContinuation: ((BatchFailureResolution) -> Unit)? = null
+    private var metadataBackfillRunning = false
 
     init {
         viewModelScope.launch {
@@ -310,10 +317,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pendingCameraTargetDate = if (tab == MainTab.CAMERA) cur.pendingCameraTargetDate else null
             )
         }
+        runwayJob?.cancel()
         if (tab == MainTab.RUNWAY) {
-            syncRunwayAutoplay()
-        } else {
-            runwayJob?.cancel()
+            enrichMissingRunwayMetadata()
         }
     }
 
@@ -602,6 +608,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ).withReclassifiedImport()
                 }
                 showCalendarToast("${targetDate.monthValue}월 ${targetDay}일 스티커 완성!")
+                enrichRecordMetadataAsync(monthKey, targetDay, null)
                 delay(500)
                 _uiState.update { it.copy(justLandedDay = null) }
             }
@@ -664,6 +671,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     activeTab = MainTab.CALENDAR
                 ).withReclassifiedImport()
             }
+            enrichRecordMetadataAsync(monthKey, targetDay, null)
             delay(500)
             _uiState.update { it.copy(justLandedDay = null) }
         }
@@ -752,6 +760,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ).withReclassifiedImport()
             }
             showCalendarToast("${targetDate.monthValue}월 ${day}일 스티커 완성!")
+            enrichRecordMetadataAsync(monthKey, day, uri)
             delay(500)
             _uiState.update { it.copy(justLandedDay = null) }
         }
@@ -1384,6 +1393,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     batchPhase = BatchPhase.Result(saved, unresolved)
                 ).withReclassifiedImport()
             }
+            saved.forEach { b ->
+                val ymKey = YearMonth.from(b.targetDate).toString()
+                val uri = runCatching { Uri.parse(b.candidate.contentUri) }.getOrNull()
+                enrichRecordMetadataAsync(ymKey, b.targetDate.dayOfMonth, uri)
+            }
         }
     }
 
@@ -1441,8 +1455,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
 
     fun setRunwayMode(mode: RunwayMode) {
-        _uiState.update { it.copy(runwayMode = mode) }
-        syncRunwayAutoplay()
+        _uiState.update { it.copy(runwayMode = mode, runwayLookbookInspectItem = null) }
+    }
+
+    fun openCalendarDate(yearMonth: YearMonth, day: Int) {
+        val targetYm = clampYearMonth(yearMonth)
+        _uiState.update {
+            it.copy(
+                activeTab = MainTab.CALENDAR,
+                activeYearMonth = targetYm,
+                weatherType = seasonForYearMonth(targetYm).defaultWeather,
+                selectedDay = day,
+                runwayLookbookInspectItem = null
+            )
+        }
+        runwayJob?.cancel()
+    }
+
+    fun toggleRunwayBeforeAfterMonochrome() {
+        _uiState.update { it.copy(runwayBeforeAfterMonochrome = !it.runwayBeforeAfterMonochrome) }
+    }
+
+    fun openLookbookCoverModal(item: RunwayLookItem) {
+        _uiState.update { it.copy(runwayLookbookInspectItem = item) }
+    }
+
+    fun dismissLookbookCoverModal() {
+        _uiState.update { it.copy(runwayLookbookInspectItem = null) }
     }
 
     fun selectRunwayEdition(edition: MagazineEdition) {
@@ -1455,7 +1494,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runwayBackdropBlurDp = edition.defaultBlurDp
             )
         }
-        syncRunwayAutoplay()
     }
 
     fun selectRunwayBackdrop(id: String) {
@@ -1479,28 +1517,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setRunwayTransition(style: RunwayTransitionStyle) {
-        _uiState.update { it.copy(runwayTransition = style) }
-    }
-
     fun setRunwayBackdropBlur(dp: Float) {
         _uiState.update { it.copy(runwayBackdropBlurDp = dp.coerceIn(0f, 8f)) }
     }
 
     fun setRunwayPeriod(period: RunwayPeriod) {
         _uiState.update { it.copy(runwayPeriod = period, runwaySlideIdx = 0) }
-        syncRunwayAutoplay()
-    }
-
-    fun jumpToRunwaySlide(index: Int) {
-        _uiState.update { cur ->
-            val count = cur.runwayShowItems().size.coerceAtLeast(1)
-            cur.copy(
-                runwayMode = RunwayMode.SHOW,
-                runwaySlideIdx = ((index % count) + count) % count
-            )
-        }
-        syncRunwayAutoplay()
     }
 
     fun setCustomBackdropUri(uri: Uri) {
@@ -1513,28 +1535,77 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleRunwayPlay() {
-        _uiState.update { it.copy(runwayPlaying = !it.runwayPlaying) }
-        syncRunwayAutoplay()
-    }
+    fun enrichMissingRunwayMetadata() {
+        if (metadataBackfillRunning) return
+        val targets = _uiState.value.allChronologicalLooks()
+            .filter { it.record.weatherKey == null || it.record.locationLabel == null }
+            .takeLast(12)
+        if (targets.isEmpty()) return
 
-    fun stepRunwaySlide(delta: Int) {
-        _uiState.update { cur ->
-            val count = cur.runwayShowItems().size
-            if (count <= 1) return@update cur
-            val nextIdx = ((cur.runwaySlideIdx + delta) % count + count) % count
-            cur.copy(runwaySlideIdx = nextIdx)
+        metadataBackfillRunning = true
+        viewModelScope.launch {
+            try {
+                for (item in targets) {
+                    val ymKey = item.yearMonth.toString()
+                    val day = item.record.day
+                    val date = runCatching { item.yearMonth.atDay(day) }.getOrNull() ?: continue
+                    val info = locationWeatherService.resolveForDate(date, null)
+                    if (info.weatherKey != null || info.locationLabel != null) {
+                        applyMetadataUpdate(ymKey, day, info)
+                    }
+                }
+            } finally {
+                metadataBackfillRunning = false
+            }
         }
-        syncRunwayAutoplay()
     }
 
-    fun saveRunwayStagePoster() {
+    private fun enrichRecordMetadataAsync(ymKey: String, day: Int, photoUri: Uri?) {
+        val ym = runCatching { YearMonth.parse(ymKey) }.getOrNull() ?: return
+        val date = runCatching { ym.atDay(day) }.getOrNull() ?: return
+        viewModelScope.launch {
+            val info = locationWeatherService.resolveForDate(date, photoUri)
+            if (info.weatherKey != null || info.locationLabel != null) {
+                applyMetadataUpdate(ymKey, day, info)
+            }
+        }
+    }
+
+    private suspend fun applyMetadataUpdate(
+        ymKey: String,
+        day: Int,
+        info: com.entryway.runway.media.LocationWeatherInfo
+    ) {
+        var persistedMap: Map<String, Map<Int, OutfitRecord>>? = null
+        _uiState.update { cur ->
+            val monthMap = cur.recordsByMonth[ymKey] ?: return@update cur
+            val existing = monthMap[day] ?: return@update cur
+            val updated = existing.copy(
+                locationLabel = existing.locationLabel ?: info.locationLabel,
+                weatherKey = existing.weatherKey ?: info.weatherKey,
+                weatherLabel = existing.weatherLabel ?: info.weatherLabel,
+                tempC = existing.tempC ?: info.tempC
+            )
+            val newMonthMap = monthMap.toMutableMap().apply { put(day, updated) }
+            val newAll = cur.recordsByMonth.toMutableMap().apply { put(ymKey, newMonthMap) }
+            val refreshedInspect = cur.runwayLookbookInspectItem?.let { insp ->
+                if (insp.yearMonth.toString() == ymKey && insp.record.day == day) {
+                    insp.copy(record = updated)
+                } else insp
+            }
+            persistedMap = newAll
+            cur.copy(recordsByMonth = newAll, runwayLookbookInspectItem = refreshedInspect)
+        }
+        persistedMap?.let { repository.persistAll(it) }
+    }
+
+    fun saveRunwayStagePoster(overrideItem: RunwayLookItem? = null) {
         val st = _uiState.value
         val showItems = st.runwayShowItems()
         val hasGrowth = st.runwayMode == RunwayMode.GROWTH && st.growthLineup().isNotEmpty()
-        if (showItems.isEmpty() && !hasGrowth) return
+        if (overrideItem == null && showItems.isEmpty() && !hasGrowth) return
         viewModelScope.launch {
-            val poster = renderRunwayPosterBitmap(st)
+            val poster = renderRunwayPosterBitmap(st, overrideItem)
             val uri = repository.saveBitmapToGallery(poster, "Runway_${st.runwayEdition.id}_${System.currentTimeMillis()}")
             val msg = if (uri != null) "런웨이 화보 카드를 앨범(Pictures/EntrywayRunway)에 저장했어요" else "앨범 저장에 실패했어요"
             _uiState.update { it.copy(runwayToast = msg) }
@@ -1617,7 +1688,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun renderRunwayPosterBitmap(st: MainUiState): Bitmap = withContext(Dispatchers.Default) {
+    private suspend fun renderRunwayPosterBitmap(st: MainUiState, overrideItem: RunwayLookItem? = null): Bitmap = withContext(Dispatchers.Default) {
         val w = 1080
         val h = 1440
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -1626,7 +1697,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val items = st.runwayShowItems()
         val ed = st.runwayEdition
 
-        if (st.runwayMode == RunwayMode.LOOKBOOK && items.isNotEmpty()) {
+        if (overrideItem == null && st.runwayMode == RunwayMode.LOOKBOOK && items.isNotEmpty()) {
             // Archival 35mm Contact Sheet / Lookbook Grid Poster
             canvas.drawColor(0xFFF6F2EA.toInt())
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1697,14 +1768,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val code = "%02dA · %d.%02d".format(idx + 1, item.yearMonth.monthValue, item.record.day)
-                canvas.drawText(code, left + 16f, top + cardH - 18f, labelPaint)
+                val metaText = listOfNotNull(
+                    item.record.locationLabel,
+                    item.record.weatherLabel?.let { wl ->
+                        if (item.record.tempC != null) "$wl ${item.record.tempC}°" else wl
+                    }
+                ).joinToString(" · ")
+                canvas.drawText(code, left + 16f, top + cardH - 22f, labelPaint)
+                if (metaText.isNotEmpty()) {
+                    val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0xFF7B7065.toInt()
+                        textSize = 17f
+                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                    }
+                    canvas.drawText(metaText, left + 16f, top + cardH - 5f, metaPaint)
+                }
             }
             return@withContext bmp
         }
 
-        // Magazine Cover Poster (SHOW or GROWTH)
+        // Magazine Cover Poster (Inspect modal or Growth cover)
         val safeIdx = if (items.isNotEmpty()) ((st.runwaySlideIdx % items.size) + items.size) % items.size else 0
-        val activeItem = items.getOrNull(safeIdx)
+        val activeItem = overrideItem ?: items.lastOrNull()
         val activeBackdropId = if (st.runwayBackdropId == "custom") {
             "custom"
         } else if (st.runwayAutoRotateBackdrop && ed.backdropIds.isNotEmpty()) {
@@ -1817,7 +1902,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Edition Foreground Accents inside stage
         val ym = activeItem?.yearMonth ?: st.activeYearMonth
         val dayNum = actorRec?.day ?: st.selectedDay
-        val dateCaption = "${ym.year}.${"%02d".format(ym.monthValue)}.${"%02d".format(dayNum)}"
+        val metaSuffix = listOfNotNull(
+            actorRec?.locationLabel,
+            actorRec?.weatherLabel?.let { wl ->
+                if (actorRec.tempC != null) "$wl ${actorRec.tempC}°" else wl
+            }
+        ).joinToString(" ").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+        val dateCaption = "${ym.year}.${"%02d".format(ym.monthValue)}.${"%02d".format(dayNum)}$metaSuffix"
         when (ed) {
             MagazineEdition.VOGUE -> {
                 val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1974,19 +2065,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun syncRunwayAutoplay() {
         runwayJob?.cancel()
-        val st = _uiState.value
-        val showCount = st.runwayShowItems().size
-        if (st.activeTab == MainTab.RUNWAY && st.runwayMode == RunwayMode.SHOW && st.runwayPlaying && showCount > 1) {
-            runwayJob = viewModelScope.launch {
-                while (true) {
-                    delay(4200)
-                    _uiState.update { cur ->
-                        val count = cur.runwayShowItems().size.coerceAtLeast(1)
-                        cur.copy(runwaySlideIdx = (cur.runwaySlideIdx + 1) % count)
-                    }
-                }
-            }
-        }
     }
 
     private fun MainUiState.withReclassifiedImport(): MainUiState {

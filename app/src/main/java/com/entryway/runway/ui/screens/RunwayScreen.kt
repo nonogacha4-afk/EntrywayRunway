@@ -1,13 +1,18 @@
 package com.entryway.runway.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,10 +48,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed as rowItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -56,7 +60,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,10 +72,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +92,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.entryway.runway.data.BackdropVisual
 import com.entryway.runway.data.DefaultRunwayBackdrops
@@ -85,7 +102,7 @@ import com.entryway.runway.data.OutfitRecord
 import com.entryway.runway.data.RunwayLookItem
 import com.entryway.runway.data.RunwayMode
 import com.entryway.runway.data.RunwayPeriod
-import com.entryway.runway.data.RunwayTransitionStyle
+import com.entryway.runway.data.SaveType
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.components.EditorialBackdropRenderer
 import com.entryway.runway.ui.components.EditorialRunwayStage
@@ -93,6 +110,13 @@ import com.entryway.runway.ui.components.OutfitRecordVisual
 import com.entryway.runway.ui.components.PaperDollStand
 import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.theme.AppColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class RunwaySheet {
@@ -102,8 +126,15 @@ private enum class RunwaySheet {
 }
 
 private enum class GrowthCompareMode(val label: String) {
+    CURTAIN("비포 & 애프터"),
     RULER("키 눈금자"),
-    CURTAIN("비포 & 애프터")
+    TIMELAPSE("성장 필름")
+}
+
+private enum class CurtainPickTarget {
+    NONE,
+    BEFORE,
+    NOW
 }
 
 @Composable
@@ -114,25 +145,39 @@ fun RunwayScreen(
     onSelectBackdrop: (String) -> Unit,
     onToggleAutoRotateBackdrop: () -> Unit,
     onPickCustomBackdrop: (Uri) -> Unit,
-    onSetTransitionStyle: (RunwayTransitionStyle) -> Unit,
     onSetBackdropBlur: (Float) -> Unit,
     onSetPeriod: (RunwayPeriod) -> Unit,
-    onTogglePlay: () -> Unit,
-    onStepSlide: (Int) -> Unit,
-    onJumpToSlide: (Int) -> Unit,
-    onSavePoster: () -> Unit
+    onToggleBeforeAfterMonochrome: () -> Unit,
+    onJumpToCalendarDate: (YearMonth, Int) -> Unit,
+    onInspectLookbookItem: (RunwayLookItem) -> Unit,
+    onDismissLookbookInspect: () -> Unit,
+    onSaveLookCoverPoster: (RunwayLookItem) -> Unit,
+    onSavePoster: () -> Unit,
+    onRefreshWeatherMetadata: () -> Unit
 ) {
+    val context = LocalContext.current
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPickCustomBackdrop(uri)
     }
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onRefreshWeatherMetadata()
+    }
+
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
 
     var activeSheet by remember { mutableStateOf(RunwaySheet.NONE) }
-    var hudVisible by remember { mutableStateOf(true) }
-    var growthCompareMode by remember { mutableStateOf(GrowthCompareMode.RULER) }
+    var growthCompareMode by remember { mutableStateOf(GrowthCompareMode.CURTAIN) }
 
     val showItems = state.runwayShowItems()
-    val growthLineup = state.growthLineup()
-    val safeIndex = if (showItems.isEmpty()) 0 else ((state.runwaySlideIdx % showItems.size) + showItems.size) % showItems.size
+    val allLooks = state.allChronologicalLooks()
     val activeEdition = state.runwayEdition
 
     val editionBackdrops = remember(activeEdition) {
@@ -153,12 +198,12 @@ fun RunwayScreen(
             .background(AppColors.BgPaper)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact Top Header
+            // Top Header: Strictly 2 Modes (성장 기록 | 룩북 보드)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(AppColors.BgPaper)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -181,10 +226,10 @@ fun RunwayScreen(
                             ) {
                                 Text(
                                     text = mode.label,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (active) Color.White else AppColors.InkSecondary,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
                             }
                         }
@@ -193,7 +238,7 @@ fun RunwayScreen(
             }
             HorizontalDivider(color = AppColors.BorderHairline)
 
-            // Immersive Full-Screen Editorial Stage (~82%+ of screen)
+            // Main Stage
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -203,72 +248,6 @@ fun RunwayScreen(
                     .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(18.dp))
             ) {
                 when (state.runwayMode) {
-                    RunwayMode.SHOW -> {
-                        EditorialRunwayStage(
-                            items = showItems,
-                            activeIndex = safeIndex,
-                            edition = activeEdition,
-                            transitionStyle = state.runwayTransition,
-                            backdropBlurDp = state.runwayBackdropBlurDp,
-                            selectedBackdropId = state.runwayBackdropId,
-                            autoRotateBackdrop = state.runwayAutoRotateBackdrop,
-                            customBackdropUri = state.customBackdropUri,
-                            isPlaying = state.runwayPlaying,
-                            shutterSoundEnabled = state.runwayShutterSoundEnabled,
-                            onSwipeStep = onStepSlide,
-                            onTapStage = { hudVisible = !hudVisible },
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        if (showItems.isEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color.White.copy(alpha = 0.92f),
-                                border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                modifier = Modifier.align(Alignment.Center)
-                            ) {
-                                Text(
-                                    text = "저장된 코디가 아직 없어요 · 촬영하거나 채워보세요",
-                                    fontSize = 11.5.sp,
-                                    color = AppColors.InkSecondary,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-
-                        // Top Story Progress Bars (hidden when stage is tapped clean)
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = hudVisible && showItems.size > 1,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(180)),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                showItems.forEachIndexed { idx, _ ->
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(2.5.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                when {
-                                                    idx == safeIndex -> Color.White
-                                                    idx < safeIndex -> Color.White.copy(alpha = 0.65f)
-                                                    else -> Color.White.copy(alpha = 0.28f)
-                                                }
-                                            )
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     RunwayMode.GROWTH -> {
                         val bgMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.runwayBackdropBlurDp > 0.2f) {
                             Modifier.fillMaxSize().blur(state.runwayBackdropBlurDp.dp)
@@ -280,7 +259,7 @@ fun RunwayScreen(
                             modifier = bgMod
                         )
 
-                        if (growthLineup.isEmpty()) {
+                        if (allLooks.isEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = Color.White.copy(alpha = 0.92f),
@@ -295,46 +274,96 @@ fun RunwayScreen(
                                 )
                             }
                         } else {
-                            if (growthCompareMode == GrowthCompareMode.RULER || growthLineup.size < 2) {
-                                GrowthHeightRulerStage(
-                                    lineup = growthLineup,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(start = 10.dp, end = 10.dp, top = 46.dp, bottom = 58.dp)
-                                )
-                            } else {
-                                BeforeAfterCurtainStage(
-                                    firstItem = growthLineup.first(),
-                                    latestItem = growthLineup.last(),
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(top = 44.dp, bottom = 56.dp)
-                                )
+                            when (growthCompareMode) {
+                                GrowthCompareMode.CURTAIN -> {
+                                    if (allLooks.size < 2) {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize().padding(bottom = 58.dp),
+                                            contentAlignment = Alignment.BottomCenter
+                                        ) {
+                                            val sole = allLooks.first()
+                                            PaperDollStand(
+                                                record = sole.record,
+                                                landingKey = "${sole.yearMonth}_${sole.record.day}",
+                                                modifier = Modifier.fillMaxHeight(0.75f)
+                                            )
+                                        }
+                                    } else {
+                                        BeforeAfterCurtainStage(
+                                            looks = allLooks,
+                                            monochromeBefore = state.runwayBeforeAfterMonochrome,
+                                            onJumpToCalendarDate = onJumpToCalendarDate,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(top = 46.dp, bottom = 54.dp)
+                                        )
+                                    }
+                                }
+                                GrowthCompareMode.RULER -> {
+                                    val rulerLooks = if (allLooks.size <= 5) allLooks else {
+                                        val last = allLooks.lastIndex
+                                        (0..4).map { i -> allLooks[(i * last) / 4] }.distinct()
+                                    }
+                                    GrowthHeightRulerStage(
+                                        looks = rulerLooks,
+                                        onJumpToCalendarDate = onJumpToCalendarDate,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(start = 10.dp, end = 10.dp, top = 48.dp, bottom = 56.dp)
+                                    )
+                                }
+                                GrowthCompareMode.TIMELAPSE -> {
+                                    GrowthFilmTimelapseStage(
+                                        looks = allLooks,
+                                        onJumpToCalendarDate = onJumpToCalendarDate,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(top = 48.dp, bottom = 56.dp)
+                                    )
+                                }
                             }
 
-                            if (growthLineup.size >= 2) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color.White.copy(alpha = 0.92f),
-                                    border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(top = 10.dp)
-                                ) {
-                                    Row(modifier = Modifier.padding(2.dp)) {
-                                        GrowthCompareMode.entries.forEach { m ->
-                                            val active = growthCompareMode == m
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = if (active) AppColors.InkPrimary else Color.Transparent,
-                                                modifier = Modifier.clickable { growthCompareMode = m }
+                            // Growth Mode Selector Pill (3 high-craft views with custom editorial icons)
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.White.copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, AppColors.BorderHairline),
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 10.dp)
+                            ) {
+                                Row(modifier = Modifier.padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    GrowthCompareMode.entries.forEach { m ->
+                                        val active = growthCompareMode == m
+                                        val iconName = when (m) {
+                                            GrowthCompareMode.CURTAIN -> "ic_runway_curtain"
+                                            GrowthCompareMode.RULER -> "ic_runway_ruler"
+                                            GrowthCompareMode.TIMELAPSE -> "ic_weather_sun"
+                                        }
+                                        val iconId = rememberDrawableId(iconName)
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (active) AppColors.InkPrimary else Color.Transparent,
+                                            modifier = Modifier.clickable { growthCompareMode = m }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
+                                                if (iconId != 0 && m != GrowthCompareMode.TIMELAPSE) {
+                                                    Image(
+                                                        painter = painterResource(iconId),
+                                                        contentDescription = null,
+                                                        colorFilter = if (active) ColorFilter.tint(Color.White) else null,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                }
                                                 Text(
                                                     text = m.label,
-                                                    fontSize = 10.5.sp,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (active) Color.White else AppColors.InkSecondary,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                    color = if (active) Color.White else AppColors.InkSecondary
                                                 )
                                             }
                                         }
@@ -350,102 +379,87 @@ fun RunwayScreen(
                             edition = activeEdition,
                             periodLabel = state.runwayPeriod.label,
                             customBackdropUri = state.customBackdropUri,
-                            onSelectItem = onJumpToSlide,
+                            onInspectItem = onInspectLookbookItem,
+                            onJumpToCalendarDate = onJumpToCalendarDate,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
 
-                // Minimal Floating Bottom Dock inside Stage
-                val showDock = hudVisible || state.runwayMode != RunwayMode.SHOW
-                val canSave = showItems.isNotEmpty() || (state.runwayMode == RunwayMode.GROWTH && growthLineup.isNotEmpty())
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showDock,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(180)),
+                // Bottom Floating Dock inside Stage
+                val canSave = showItems.isNotEmpty() || (state.runwayMode == RunwayMode.GROWTH && allLooks.isNotEmpty())
+                val saveIconId = rememberDrawableId("ic_runway_save")
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            modifier = Modifier.clickable {
+                                activeSheet = if (activeSheet == RunwaySheet.EDITION_BACKDROP) RunwaySheet.NONE else RunwaySheet.EDITION_BACKDROP
+                            }
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color.White.copy(alpha = 0.94f),
-                                border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                modifier = Modifier.clickable {
-                                    activeSheet = if (activeSheet == RunwaySheet.EDITION_BACKDROP) RunwaySheet.NONE else RunwaySheet.EDITION_BACKDROP
-                                }
-                            ) {
-                                Text(
-                                    text = "${activeEdition.name} · ${if (state.runwayAutoRotateBackdrop) "5종" else selectedBackdrop.label}",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppColors.InkPrimary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color.White.copy(alpha = 0.94f),
-                                border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                modifier = Modifier.clickable {
-                                    activeSheet = if (activeSheet == RunwaySheet.DIRECTION) RunwaySheet.NONE else RunwaySheet.DIRECTION
-                                }
-                            ) {
-                                Text(
-                                    text = "연출",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppColors.InkPrimary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
+                            Text(
+                                text = "${activeEdition.name} · ${if (state.runwayAutoRotateBackdrop) "5종" else selectedBackdrop.label}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.InkPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
                         }
 
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            modifier = Modifier.clickable {
+                                activeSheet = if (activeSheet == RunwaySheet.DIRECTION) RunwaySheet.NONE else RunwaySheet.DIRECTION
+                            }
+                        ) {
+                            Text(
+                                text = "연출",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.InkPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (canSave) AppColors.Terracotta else Color(0xFFD5CFC6),
+                        modifier = Modifier.clickable(enabled = canSave) { onSavePoster() }
+                    ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (state.runwayMode == RunwayMode.SHOW && showItems.size > 1) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color.White.copy(alpha = 0.94f),
-                                    border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                    modifier = Modifier.clickable { onTogglePlay() }
-                                ) {
-                                    Text(
-                                        text = if (state.runwayPlaying) "일시정지" else "재생",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AppColors.InkPrimary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (canSave) AppColors.Terracotta else Color(0xFFD5CFC6),
-                                modifier = Modifier.clickable(enabled = canSave) { onSavePoster() }
-                            ) {
-                                Text(
-                                    text = "화보 저장",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            if (saveIconId != 0) {
+                                Image(
+                                    painter = painterResource(saveIconId),
+                                    contentDescription = null,
+                                    colorFilter = ColorFilter.tint(Color.White),
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
+                            Text(
+                                text = "화보 저장",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
                         }
                     }
                 }
@@ -473,7 +487,7 @@ fun RunwayScreen(
             }
         }
 
-        // Slide-up Scrim & Sheet Overlay
+        // Slide-up Scrim & Bottom Sheets
         if (activeSheet != RunwaySheet.NONE) {
             Box(
                 modifier = Modifier
@@ -519,35 +533,541 @@ fun RunwayScreen(
         ) {
             DirectionSettingsSheet(
                 period = state.runwayPeriod,
-                transition = state.runwayTransition,
+                monochromeBefore = state.runwayBeforeAfterMonochrome,
                 blurDp = state.runwayBackdropBlurDp,
                 onSelectPeriod = onSetPeriod,
-                onSelectTransition = onSetTransitionStyle,
+                onToggleMonochromeBefore = onToggleBeforeAfterMonochrome,
                 onSetBlur = onSetBackdropBlur,
                 onClose = { activeSheet = RunwaySheet.NONE }
             )
+        }
+
+        // Lookbook Card Full-Screen Editorial Magazine Cover Inspect Modal
+        state.runwayLookbookInspectItem?.let { inspected ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onDismissLookbookInspect() }
+                    .padding(horizontal = 16.dp, vertical = 22.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { /* consume click */ },
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                    ) {
+                        EditorialRunwayStage(
+                            items = listOf(inspected),
+                            activeIndex = 0,
+                            edition = activeEdition,
+                            transitionStyle = state.runwayTransition,
+                            backdropBlurDp = state.runwayBackdropBlurDp,
+                            selectedBackdropId = state.runwayBackdropId,
+                            autoRotateBackdrop = state.runwayAutoRotateBackdrop,
+                            customBackdropUri = state.customBackdropUri,
+                            isPlaying = false,
+                            shutterSoundEnabled = false,
+                            onTapStage = {},
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clickable {
+                                    onJumpToCalendarDate(inspected.yearMonth, inspected.record.day)
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "${inspected.yearMonth.monthValue}월 ${inspected.record.day}일 달력 보기",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.InkPrimary
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = AppColors.Terracotta,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clickable { onSaveLookCoverPoster(inspected) }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "이 화보 저장",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .width(64.dp)
+                                .height(44.dp)
+                                .clickable { onDismissLookbookInspect() }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("닫기", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherMetaBadge(
+    record: OutfitRecord,
+    dateText: String,
+    highlight: Boolean = false,
+    onClick: () -> Unit
+) {
+    val weatherIconRes = rememberDrawableId(
+        when (record.weatherKey) {
+            "sun" -> "ic_weather_sun"
+            "rain" -> "ic_weather_rain"
+            "snow" -> "ic_weather_snow"
+            "cloud" -> "ic_weather_cloud"
+            else -> null
+        }
+    )
+    val locIconRes = rememberDrawableId("ic_runway_location")
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (highlight) AppColors.Terracotta.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.92f),
+        border = if (highlight) null else BorderStroke(1.dp, AppColors.BorderHairline),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = dateText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (highlight) Color.White else AppColors.InkPrimary
+            )
+            if (weatherIconRes != 0) {
+                Image(
+                    painter = painterResource(weatherIconRes),
+                    contentDescription = record.weatherLabel,
+                    colorFilter = if (highlight) ColorFilter.tint(Color.White) else null,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+            if (record.tempC != null) {
+                Text(
+                    text = "${record.tempC}°",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (highlight) Color.White.copy(alpha = 0.94f) else AppColors.InkSecondary
+                )
+            }
+            if (!record.locationLabel.isNullOrBlank()) {
+                if (locIconRes != 0) {
+                    Image(
+                        painter = painterResource(locIconRes),
+                        contentDescription = null,
+                        colorFilter = if (highlight) ColorFilter.tint(Color.White) else null,
+                        modifier = Modifier.size(10.dp)
+                    )
+                }
+                Text(
+                    text = record.locationLabel,
+                    fontSize = 9.5.sp,
+                    color = if (highlight) Color.White.copy(alpha = 0.90f) else AppColors.InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BeforeAfterCurtainStage(
+    looks: List<RunwayLookItem>,
+    monochromeBefore: Boolean,
+    onJumpToCalendarDate: (YearMonth, Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var beforeIdx by remember(looks.size) { mutableIntStateOf(0) }
+    var afterIdx by remember(looks.size) { mutableIntStateOf(looks.lastIndex.coerceAtLeast(1)) }
+    val safeBefore = beforeIdx.coerceIn(0, looks.lastIndex)
+    val safeAfter = afterIdx.coerceIn(0, looks.lastIndex)
+    val firstLook = looks[safeBefore]
+    val latestLook = looks[safeAfter]
+
+    var pickingTarget by remember { mutableStateOf(CurtainPickTarget.NONE) }
+    var autoScan by remember { mutableStateOf(false) }
+    var splitFrac by remember { mutableFloatStateOf(0.5f) }
+    var lastHalfSide by remember { mutableIntStateOf(0) }
+    val splitAnim = remember { Animatable(0.5f) }
+
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val curtainIconId = rememberDrawableId("ic_runway_curtain")
+
+    val bwMatrix = remember { ColorMatrix().apply { setToSaturation(0f) } }
+    val bwFilter = remember { ColorFilter.colorMatrix(bwMatrix) }
+
+    // Pre-decode both cutouts for smooth zero-flicker drag & B&W filter rendering
+    val beforeBmp by produceState<ImageBitmap?>(initialValue = null, firstLook) {
+        value = withContext(Dispatchers.IO) { decodeLookBitmap(firstLook.record) }
+    }
+    val afterBmp by produceState<ImageBitmap?>(initialValue = null, latestLook) {
+        value = withContext(Dispatchers.IO) { decodeLookBitmap(latestLook.record) }
+    }
+
+    LaunchedEffect(autoScan) {
+        if (autoScan) {
+            splitAnim.snapTo(splitFrac)
+            while (autoScan) {
+                splitAnim.animateTo(0.14f, tween(2100, easing = FastOutSlowInEasing))
+                splitFrac = splitAnim.value
+                delay(220)
+                splitAnim.animateTo(0.86f, tween(2100, easing = FastOutSlowInEasing))
+                splitFrac = splitAnim.value
+                delay(220)
+            }
+        }
+    }
+    if (autoScan) {
+        splitFrac = splitAnim.value
+    }
+
+    val d1 = runCatching { firstLook.yearMonth.atDay(firstLook.record.day) }.getOrNull()
+    val d2 = runCatching { latestLook.yearMonth.atDay(latestLook.record.day) }.getOrNull()
+    val elapsedDays = if (d1 != null && d2 != null) abs(ChronoUnit.DAYS.between(d1, d2)) else 0L
+
+    Column(modifier = modifier) {
+        // Editorial Elapsed Days Counter + Auto Scan Control
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xFF1F1915).copy(alpha = 0.72f)
+            ) {
+                Text(
+                    text = if (elapsedDays > 0) "+${elapsedDays} DAYS · 성장 기록" else "같은 날 비교",
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = Color(0xFFFFFBF4),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (autoScan) AppColors.Terracotta else Color.White.copy(alpha = 0.90f),
+                border = if (autoScan) null else BorderStroke(1.dp, AppColors.BorderHairline),
+                modifier = Modifier.clickable { autoScan = !autoScan }
+            ) {
+                Text(
+                    text = if (autoScan) "자동 스캔 중" else "자동 스캔",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (autoScan) Color.White else AppColors.InkPrimary,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        // Curtain Compare Canvas
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { autoScan = false },
+                        onHorizontalDrag = { _, dragAmount ->
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val next = (splitFrac + dragAmount / w).coerceIn(0.08f, 0.92f)
+                            val side = if (next >= 0.5f) 1 else -1
+                            if (lastHalfSide != 0 && side != lastHalfSide) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            lastHalfSide = side
+                            splitFrac = next
+                        }
+                    )
+                }
+        ) {
+            val totalW = maxWidth
+            val splitXPx = with(density) { (totalW * splitFrac).toPx() }
+
+            // Right / NOW Vivid Color Layer
+            Box(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                if (afterBmp != null) {
+                    Image(
+                        bitmap = afterBmp!!,
+                        contentDescription = "현재 코디",
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.BottomCenter,
+                        modifier = Modifier.fillMaxHeight(0.86f)
+                    )
+                } else {
+                    OutfitRecordVisual(
+                        record = latestLook.record,
+                        contentDescription = "현재 코디",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxHeight(0.86f)
+                    )
+                }
+            }
+
+            // Left / BEFORE Monochrome Film -> Vivid Color Reveal Layer
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        clipRect(left = 0f, top = 0f, right = size.width * splitFrac, bottom = size.height) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                if (beforeBmp != null) {
+                    Image(
+                        bitmap = beforeBmp!!,
+                        contentDescription = "이전 코디",
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.BottomCenter,
+                        colorFilter = if (monochromeBefore) bwFilter else null,
+                        modifier = Modifier.fillMaxHeight(0.86f)
+                    )
+                } else {
+                    OutfitRecordVisual(
+                        record = firstLook.record,
+                        contentDescription = "이전 코디",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxHeight(0.86f)
+                    )
+                }
+            }
+
+            // Vertical Curtain Line + Custom Editorial Icon Handle
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(splitXPx.roundToInt(), 0) }
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(Color.White.copy(alpha = 0.94f))
+            )
+            Surface(
+                shape = CircleShape,
+                color = Color.White,
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.5.dp, AppColors.Terracotta),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset { IntOffset((splitXPx - with(density) { 17.dp.toPx() }).roundToInt(), 0) }
+                    .size(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (curtainIconId != 0) {
+                        Image(
+                            painter = painterResource(curtainIconId),
+                            contentDescription = "좌우 비교",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // Left & Right Date + Weather Badges (tap to pick compare date, or jump to calendar)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.Start) {
+                    WeatherMetaBadge(
+                        record = firstLook.record,
+                        dateText = "BEFORE · ${firstLook.yearMonth.monthValue}.${"%02d".format(firstLook.record.day)}",
+                        highlight = pickingTarget == CurtainPickTarget.BEFORE,
+                        onClick = {
+                            pickingTarget = if (pickingTarget == CurtainPickTarget.BEFORE) CurtainPickTarget.NONE else CurtainPickTarget.BEFORE
+                        }
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF1F1915).copy(alpha = 0.65f),
+                        modifier = Modifier.clickable { onJumpToCalendarDate(firstLook.yearMonth, firstLook.record.day) }
+                    ) {
+                        Text(
+                            text = "달력 보기",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
+                    WeatherMetaBadge(
+                        record = latestLook.record,
+                        dateText = "NOW · ${latestLook.yearMonth.monthValue}.${"%02d".format(latestLook.record.day)}",
+                        highlight = true,
+                        onClick = {
+                            pickingTarget = if (pickingTarget == CurtainPickTarget.NOW) CurtainPickTarget.NONE else CurtainPickTarget.NOW
+                        }
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF1F1915).copy(alpha = 0.65f),
+                        modifier = Modifier.clickable { onJumpToCalendarDate(latestLook.yearMonth, latestLook.record.day) }
+                    ) {
+                        Text(
+                            text = "달력 보기",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            // Inline Date Picker Strip when user taps BEFORE or NOW badge
+            androidx.compose.animation.AnimatedVisibility(
+                visible = pickingTarget != CurtainPickTarget.NONE,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                    shadowElevation = 4.dp
+                ) {
+                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                text = if (pickingTarget == CurtainPickTarget.BEFORE) "비교할 과거 날짜 선택" else "비교할 최근 날짜 선택",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.InkPrimary
+                            )
+                            Text(
+                                text = "닫기",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.Terracotta,
+                                modifier = Modifier.clickable { pickingTarget = CurtainPickTarget.NONE }
+                            )
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowItemsIndexed(looks) { idx, item ->
+                                val selected = if (pickingTarget == CurtainPickTarget.BEFORE) idx == safeBefore else idx == safeAfter
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) AppColors.Terracotta else AppColors.MutedSurface,
+                                    modifier = Modifier.clickable {
+                                        if (pickingTarget == CurtainPickTarget.BEFORE) beforeIdx = idx else afterIdx = idx
+                                        pickingTarget = CurtainPickTarget.NONE
+                                    }
+                                ) {
+                                    Text(
+                                        text = "${item.yearMonth.year % 100}.${item.yearMonth.monthValue}.${item.record.day}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else AppColors.InkPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun GrowthHeightRulerStage(
-    lineup: List<Pair<String, OutfitRecord>>,
+    looks: List<RunwayLookItem>,
+    onJumpToCalendarDate: (YearMonth, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val drawProgress = remember(lineup.size) { Animatable(0f) }
-    LaunchedEffect(lineup.size) {
+    val drawProgress = remember(looks.size) { Animatable(0f) }
+    LaunchedEffect(looks.size) {
         drawProgress.snapTo(0f)
-        drawProgress.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+        drawProgress.animateTo(1f, tween(950, easing = FastOutSlowInEasing))
+    }
+
+    // Measure actual cutout top-of-head normalized ratio (0 = top, 1 = feet) from alpha channel
+    val headTopFracs by produceState<List<Float>>(
+        initialValue = List(looks.size) { 0.14f },
+        looks
+    ) {
+        value = withContext(Dispatchers.IO) {
+            looks.map { item -> measureCutoutHeadTopFrac(item.record) }
+        }
     }
 
     Box(modifier = modifier) {
-        // Animated pencil-style height measurement ruler drawn smoothly from floor up
+        // Architectural Pencil Height Ruler + Real Measured Growth Curve
         Canvas(modifier = Modifier.fillMaxSize()) {
             val p = drawProgress.value
-            val axisX = size.width - 28.dp.toPx()
-            val bottomY = size.height - 26.dp.toPx()
-            val topY = 18.dp.toPx()
+            val axisX = size.width - 24.dp.toPx()
+            val bottomY = size.height - 30.dp.toPx()
+            val topY = 14.dp.toPx()
             val currentTop = bottomY - (bottomY - topY) * p
 
             drawLine(
@@ -562,7 +1082,7 @@ private fun GrowthHeightRulerStage(
                 if (frac > p) break
                 val y = bottomY - (bottomY - topY) * frac
                 val major = i % 2 == 0
-                val tickW = if (major) 14.dp.toPx() else 7.dp.toPx()
+                val tickW = if (major) 13.dp.toPx() else 6.dp.toPx()
                 drawLine(
                     color = Color(0xFFFAF6F0).copy(alpha = if (major) 0.78f else 0.45f),
                     start = Offset(axisX - tickW, y),
@@ -572,46 +1092,76 @@ private fun GrowthHeightRulerStage(
                 if (major && i > 0) {
                     drawLine(
                         color = Color(0xFFFAF6F0).copy(alpha = 0.14f),
-                        start = Offset(16.dp.toPx(), y),
+                        start = Offset(14.dp.toPx(), y),
                         end = Offset(axisX - tickW - 6.dp.toPx(), y),
                         strokeWidth = 0.7.dp.toPx()
                     )
+                }
+            }
+
+            // Connect actual head tops across stands
+            if (looks.size >= 2 && p > 0.25f) {
+                val standHeight = (size.height - 34.dp.toPx()) * 0.76f
+                val standTopBase = size.height - 34.dp.toPx() - standHeight
+                val colW = size.width / looks.size
+                val points = looks.indices.map { i ->
+                    val cx = colW * (i + 0.5f)
+                    val headFrac = headTopFracs.getOrElse(i) { 0.14f }
+                    val hy = standTopBase + standHeight * headFrac
+                    Offset(cx, hy)
+                }
+                val curveProgress = ((p - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                for (i in 0 until points.lastIndex) {
+                    val segThreshold = i.toFloat() / points.lastIndex
+                    val segEndThreshold = (i + 1).toFloat() / points.lastIndex
+                    if (curveProgress <= segThreshold) break
+                    val segT = ((curveProgress - segThreshold) / (segEndThreshold - segThreshold)).coerceIn(0f, 1f)
+                    val a = points[i]
+                    val b = points[i + 1]
+                    val curB = Offset(a.x + (b.x - a.x) * segT, a.y + (b.y - a.y) * segT)
+                    drawLine(
+                        color = Color(0xFFC75B39).copy(alpha = 0.90f),
+                        start = a,
+                        end = curB,
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = dashEffect
+                    )
+                }
+                points.forEachIndexed { idx, pt ->
+                    if (curveProgress >= idx.toFloat() / points.lastIndex.coerceAtLeast(1)) {
+                        drawCircle(color = Color.White, radius = 4.dp.toPx(), center = pt)
+                        drawCircle(color = Color(0xFFC75B39), radius = 2.6.dp.toPx(), center = pt)
+                    }
                 }
             }
         }
 
         Row(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.Bottom
         ) {
-            lineup.forEachIndexed { idx, (label, rec) ->
-                val isLast = idx == lineup.lastIndex
+            looks.forEachIndexed { idx, item ->
+                val isLast = idx == looks.lastIndex
                 Column(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom
                 ) {
                     PaperDollStand(
-                        record = rec,
-                        landingKey = "${label}_${rec.cutoutPath ?: rec.originalPath}",
+                        record = item.record,
+                        landingKey = "${item.yearMonth}_${item.record.day}",
                         phaseOffset = idx * 1.2f,
                         modifier = Modifier.fillMaxHeight(0.76f)
                     )
                     Spacer(Modifier.height(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (isLast) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
-                        border = if (isLast) null else BorderStroke(1.dp, AppColors.BorderHairline)
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isLast) Color.White else AppColors.InkSecondary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
+                    WeatherMetaBadge(
+                        record = item.record,
+                        dateText = "${item.yearMonth.monthValue}.${item.record.day}",
+                        highlight = isLast,
+                        onClick = { onJumpToCalendarDate(item.yearMonth, item.record.day) }
+                    )
                 }
             }
         }
@@ -619,107 +1169,105 @@ private fun GrowthHeightRulerStage(
 }
 
 @Composable
-private fun BeforeAfterCurtainStage(
-    firstItem: Pair<String, OutfitRecord>,
-    latestItem: Pair<String, OutfitRecord>,
+private fun GrowthFilmTimelapseStage(
+    looks: List<RunwayLookItem>,
+    onJumpToCalendarDate: (YearMonth, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var splitFrac by remember { mutableFloatStateOf(0.5f) }
-    val density = LocalDensity.current
+    val predecoded by produceState<List<Pair<RunwayLookItem, ImageBitmap?>>>(
+        initialValue = emptyList(),
+        looks
+    ) {
+        value = withContext(Dispatchers.IO) {
+            looks.map { it to decodeLookBitmap(it.record) }
+        }
+    }
 
-    BoxWithConstraints(
-        modifier = modifier.pointerInput(Unit) {
-            detectHorizontalDragGestures { _, dragAmount ->
-                val w = size.width.toFloat().coerceAtLeast(1f)
-                splitFrac = (splitFrac + dragAmount / w).coerceIn(0.08f, 0.92f)
+    var activeIdx by remember(looks.size) { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(true) }
+
+    LaunchedEffect(looks.size, playing) {
+        if (playing && looks.size > 1) {
+            while (true) {
+                delay(1650)
+                activeIdx = (activeIdx + 1) % looks.size
             }
         }
-    ) {
-        val totalW = maxWidth
-        val splitXPx = with(density) { (totalW * splitFrac).toPx() }
+    }
 
-        // Latest cutout (Right layer)
-        Box(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            OutfitRecordVisual(
-                record = latestItem.second,
-                contentDescription = "최근 코디",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxHeight(0.84f)
-            )
-        }
+    val safeIdx = if (looks.isEmpty()) 0 else activeIdx % looks.size
+    val currentLook = looks[safeIdx]
+    val scalePulse by animateFloatAsState(
+        targetValue = 0.94f + 0.06f * (safeIdx.toFloat() / looks.lastIndex.coerceAtLeast(1)),
+        animationSpec = tween(1400, easing = FastOutSlowInEasing),
+        label = "timelapse_growth_scale"
+    )
 
-        // First cutout clipped to left of curtain (Left layer)
-        Box(
+    Box(modifier = modifier) {
+        Crossfade(
+            targetState = safeIdx,
+            animationSpec = tween(720, easing = FastOutSlowInEasing),
+            label = "growth_film_crossfade",
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithContent {
-                    clipRect(left = 0f, top = 0f, right = size.width * splitFrac, bottom = size.height) {
-                        this@drawWithContent.drawContent()
-                    }
+                .padding(horizontal = 24.dp, vertical = 14.dp)
+                .graphicsLayer {
+                    scaleX = scalePulse
+                    scaleY = scalePulse
                 }
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            OutfitRecordVisual(
-                record = firstItem.second,
-                contentDescription = "이전 코디",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxHeight(0.84f)
-            )
-        }
-
-        // Vertical Divider Line + Handle
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(splitXPx.roundToInt(), 0) }
-                .width(2.dp)
-                .fillMaxHeight()
-                .background(Color.White.copy(alpha = 0.92f))
-        )
-        Surface(
-            shape = CircleShape,
-            color = Color.White,
-            shadowElevation = 4.dp,
-            border = BorderStroke(1.5.dp, AppColors.Terracotta),
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset { IntOffset((splitXPx - with(density) { 16.dp.toPx() }).roundToInt(), 0) }
-                .size(32.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text("↔", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.Terracotta)
+        ) { idx ->
+            val pair = predecoded.getOrNull(idx)
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                val bmp = pair?.second
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = "성장 필름",
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.BottomCenter,
+                        modifier = Modifier.fillMaxHeight(0.84f)
+                    )
+                } else {
+                    OutfitRecordVisual(
+                        record = looks[idx].record,
+                        contentDescription = "성장 필름",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxHeight(0.84f)
+                    )
+                }
             }
         }
 
-        // Left / Right Labels
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Color.White.copy(alpha = 0.9f),
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 8.dp)
+        // Bottom Controls + Clickable Date/Weather Caption
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "BEFORE · ${firstItem.first}",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = AppColors.InkPrimary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            WeatherMetaBadge(
+                record = currentLook.record,
+                dateText = "${currentLook.yearMonth.year}.${currentLook.yearMonth.monthValue}.${currentLook.record.day}",
+                highlight = true,
+                onClick = { onJumpToCalendarDate(currentLook.yearMonth, currentLook.record.day) }
             )
-        }
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = AppColors.Terracotta.copy(alpha = 0.94f),
-            modifier = Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 8.dp)
-        ) {
-            Text(
-                text = "NOW · ${latestItem.first}",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-            )
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.White.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, AppColors.BorderHairline),
+                modifier = Modifier.clickable { playing = !playing }
+            ) {
+                Text(
+                    text = if (playing) "일시정지" else "필름 재생",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.InkPrimary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }
@@ -730,7 +1278,8 @@ private fun LookbookContactSheetStage(
     edition: MagazineEdition,
     periodLabel: String,
     customBackdropUri: String?,
-    onSelectItem: (Int) -> Unit,
+    onInspectItem: (RunwayLookItem) -> Unit,
+    onJumpToCalendarDate: (YearMonth, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -754,8 +1303,8 @@ private fun LookbookContactSheetStage(
                     color = Color(0xFF2B241E)
                 )
                 Text(
-                    text = "$periodLabel · ${items.size} LOOKS (누르면 바로 화보 감상)",
-                    fontSize = 10.5.sp,
+                    text = "$periodLabel · ${items.size} LOOKS (사진 탭 = 잡지 표지 · 날짜 탭 = 달력 이동)",
+                    fontSize = 10.sp,
                     color = AppColors.InkSecondary
                 )
             }
@@ -768,6 +1317,7 @@ private fun LookbookContactSheetStage(
             }
         } else {
             val cols = if (items.size >= 7) 3 else 2
+            val locIconId = rememberDrawableId("ic_runway_location")
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -777,14 +1327,23 @@ private fun LookbookContactSheetStage(
             ) {
                 itemsIndexed(items) { idx, item ->
                     val bdId = edition.backdropIds[idx % edition.backdropIds.size]
+                    val wIconId = rememberDrawableId(
+                        when (item.record.weatherKey) {
+                            "sun" -> "ic_weather_sun"
+                            "rain" -> "ic_weather_rain"
+                            "snow" -> "ic_weather_snow"
+                            "cloud" -> "ic_weather_cloud"
+                            else -> null
+                        }
+                    )
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = Color.White,
                         border = BorderStroke(1.dp, Color(0xFFE2DAD0)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(0.75f)
-                            .clickable { onSelectItem(idx) }
+                            .aspectRatio(0.72f)
+                            .clickable { onInspectItem(item) }
                     ) {
                         Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                             Box(
@@ -809,21 +1368,68 @@ private fun LookbookContactSheetStage(
                             Spacer(Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "%02dA".format(idx + 1),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppColors.InkPrimary
-                                )
-                                Text(
-                                    text = "${item.yearMonth.monthValue}.${"%02d".format(item.record.day)}",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 9.5.sp,
-                                    color = AppColors.InkSecondary
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = AppColors.MutedSurface,
+                                    modifier = Modifier.clickable {
+                                        onJumpToCalendarDate(item.yearMonth, item.record.day)
+                                    }
+                                ) {
+                                    Text(
+                                        text = "%02dA · %d.%02d".format(idx + 1, item.yearMonth.monthValue, item.record.day),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.Terracotta,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (wIconId != 0) {
+                                        Image(
+                                            painter = painterResource(wIconId),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    }
+                                    if (item.record.tempC != null) {
+                                        Text(
+                                            text = "${item.record.tempC}°",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AppColors.InkSecondary
+                                        )
+                                    }
+                                }
+                            }
+                            if (!item.record.locationLabel.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier.padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (locIconId != 0) {
+                                        Image(
+                                            painter = painterResource(locIconId),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = item.record.locationLabel,
+                                        fontSize = 8.5.sp,
+                                        color = AppColors.InkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -831,6 +1437,41 @@ private fun LookbookContactSheetStage(
             }
         }
     }
+}
+
+private fun decodeLookBitmap(rec: OutfitRecord): ImageBitmap? {
+    val path = if (rec.saveType == SaveType.CUTOUT) rec.cutoutPath ?: rec.originalPath else rec.originalPath ?: rec.cutoutPath
+    if (path.isNullOrBlank() || !File(path).exists()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val maxD = maxOf(bounds.outWidth, bounds.outHeight)
+    var sample = 1
+    while (maxD / sample > 1200) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+}
+
+private fun measureCutoutHeadTopFrac(rec: OutfitRecord): Float {
+    val path = rec.cutoutPath ?: return 0.14f
+    if (!File(path).exists()) return 0.14f
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val sample = (maxOf(bounds.outWidth, bounds.outHeight) / 256).coerceAtLeast(1)
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bmp = BitmapFactory.decodeFile(path, opts) ?: return 0.14f
+    val w = bmp.width
+    val h = bmp.height
+    if (w <= 0 || h <= 0) return 0.14f
+    val rowPixels = IntArray(w)
+    for (y in 0 until h) {
+        bmp.getPixels(rowPixels, 0, w, 0, y, w, 1)
+        for (x in 0 until w step 2) {
+            if ((rowPixels[x] ushr 24) > 36) {
+                return (y.toFloat() / h).coerceIn(0.04f, 0.55f)
+            }
+        }
+    }
+    return 0.14f
 }
 
 @Composable
@@ -873,7 +1514,6 @@ private fun EditionAndBackdropSheet(
                 )
             }
 
-            // 4 Magazine Editions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1014,10 +1654,10 @@ private fun EditionAndBackdropSheet(
 @Composable
 private fun DirectionSettingsSheet(
     period: RunwayPeriod,
-    transition: RunwayTransitionStyle,
+    monochromeBefore: Boolean,
     blurDp: Float,
     onSelectPeriod: (RunwayPeriod) -> Unit,
-    onSelectTransition: (RunwayTransitionStyle) -> Unit,
+    onToggleMonochromeBefore: () -> Unit,
     onSetBlur: (Float) -> Unit,
     onClose: () -> Unit
 ) {
@@ -1039,7 +1679,7 @@ private fun DirectionSettingsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("광학 & 모션 연출", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
+                Text("광학 & 성장 연출", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
                 Text(
                     text = "완료",
                     fontSize = 13.sp,
@@ -1049,9 +1689,8 @@ private fun DirectionSettingsSheet(
                 )
             }
 
-            // Period selector
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("수록 기간", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.InkSecondary)
+                Text("수록 기간 (룩북 보드)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.InkSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RunwayPeriod.entries.forEach { p ->
                         val active = p == period
@@ -1074,33 +1713,31 @@ private fun DirectionSettingsSheet(
                 }
             }
 
-            // Transition style selector
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("장면 전환 모션", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.InkSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RunwayTransitionStyle.entries.forEach { t ->
-                        val active = t == transition
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) AppColors.InkPrimary else AppColors.CardBg,
-                            border = BorderStroke(1.dp, if (active) AppColors.InkPrimary else AppColors.BorderHairline),
-                            modifier = Modifier.weight(1f).clickable { onSelectTransition(t) }
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)) {
-                                Text(
-                                    text = t.label,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (active) Color.White else AppColors.InkPrimary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("과거 흑백 필름 -> 현재 컬러 리빌", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
+                    Text("비포 & 애프터 왼쪽 과거 모습을 흑백 필름 톤으로 비교", fontSize = 10.sp, color = AppColors.InkSecondary)
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (monochromeBefore) AppColors.Terracotta else AppColors.MutedSurface,
+                    border = if (monochromeBefore) null else BorderStroke(1.dp, AppColors.BorderHairline),
+                    modifier = Modifier.clickable { onToggleMonochromeBefore() }
+                ) {
+                    Text(
+                        text = if (monochromeBefore) "ON" else "OFF",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (monochromeBefore) Color.White else AppColors.InkSecondary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
                 }
             }
 
-            // Background Depth-of-Field Blur slider
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

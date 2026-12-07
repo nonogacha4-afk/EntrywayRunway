@@ -157,13 +157,15 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onSelectBackdrop = viewModel::selectRunwayBackdrop,
                     onToggleAutoRotateBackdrop = viewModel::toggleRunwayAutoRotateBackdrop,
                     onPickCustomBackdrop = viewModel::setCustomBackdropUri,
-                    onSetTransitionStyle = viewModel::setRunwayTransition,
                     onSetBackdropBlur = viewModel::setRunwayBackdropBlur,
                     onSetPeriod = viewModel::setRunwayPeriod,
-                    onTogglePlay = viewModel::toggleRunwayPlay,
-                    onStepSlide = viewModel::stepRunwaySlide,
-                    onJumpToSlide = viewModel::jumpToRunwaySlide,
-                    onSavePoster = viewModel::saveRunwayStagePoster
+                    onToggleBeforeAfterMonochrome = viewModel::toggleRunwayBeforeAfterMonochrome,
+                    onJumpToCalendarDate = viewModel::openCalendarDate,
+                    onInspectLookbookItem = viewModel::openLookbookCoverModal,
+                    onDismissLookbookInspect = viewModel::dismissLookbookCoverModal,
+                    onSaveLookCoverPoster = { item -> viewModel.saveRunwayStagePoster(item) },
+                    onSavePoster = { viewModel.saveRunwayStagePoster(null) },
+                    onRefreshWeatherMetadata = viewModel::enrichMissingRunwayMetadata
                 )
             }
         }

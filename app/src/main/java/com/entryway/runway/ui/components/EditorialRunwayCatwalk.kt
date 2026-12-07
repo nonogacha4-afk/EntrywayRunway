@@ -856,8 +856,14 @@ fun EditorialRunwayStage(
             }
 
             // Edition-specific foreground accents
+            val metaSuffix = listOfNotNull(
+                activeItem.record.locationLabel,
+                activeItem.record.weatherLabel?.let { wl ->
+                    if (activeItem.record.tempC != null) "$wl ${activeItem.record.tempC}°" else wl
+                }
+            ).joinToString(" ").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
             if (captionAlpha > 0.02f && edition != MagazineEdition.KINFOLK) {
-                val dateCaption = "${activeItem.yearMonth.year}.${"%02d".format(activeItem.yearMonth.monthValue)}.${"%02d".format(activeItem.record.day)}"
+                val dateCaption = "${activeItem.yearMonth.year}.${"%02d".format(activeItem.yearMonth.monthValue)}.${"%02d".format(activeItem.record.day)}$metaSuffix"
                 when (edition) {
                     MagazineEdition.VOGUE -> {
                         Row(
@@ -956,7 +962,13 @@ fun EditorialRunwayStage(
 
         // KINFOLK Archival Paper Mat Footer
         if (edition == MagazineEdition.KINFOLK) {
-            val dateCaption = "${activeItem.yearMonth.year}.${"%02d".format(activeItem.yearMonth.monthValue)}.${"%02d".format(activeItem.record.day)}"
+            val matMeta = listOfNotNull(
+                activeItem.record.locationLabel,
+                activeItem.record.weatherLabel?.let { wl ->
+                    if (activeItem.record.tempC != null) "$wl ${activeItem.record.tempC}°" else wl
+                }
+            ).joinToString(" ").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+            val dateCaption = "${activeItem.yearMonth.year}.${"%02d".format(activeItem.yearMonth.monthValue)}.${"%02d".format(activeItem.record.day)}$matMeta"
             Text(
                 text = "ENTRYWAY ARCHIVE · $dateCaption",
                 fontFamily = FontFamily.Serif,

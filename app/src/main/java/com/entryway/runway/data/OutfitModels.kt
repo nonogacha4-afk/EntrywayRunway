@@ -72,7 +72,11 @@ data class OutfitRecord(
     val timeLabel: String,
     val saveType: SaveType,
     val cutoutPath: String? = null,
-    val originalPath: String? = null
+    val originalPath: String? = null,
+    val locationLabel: String? = null,
+    val weatherKey: String? = null,
+    val weatherLabel: String? = null,
+    val tempC: Int? = null
 )
 
 data class ImportDatePreset(
@@ -108,7 +112,6 @@ data class ImportCandidate(
 )
 
 enum class RunwayMode(val label: String) {
-    SHOW("매거진 쇼"),
     GROWTH("성장 기록"),
     LOOKBOOK("룩북 보드")
 }
