@@ -1135,24 +1135,32 @@ fun CalendarScreen(
                                             ) {
                                                 Text(
                                                     text = mode.label,
-                                                    fontSize = 12.sp,
+                                                    fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (selected) Color.White else AppColors.InkPrimary
+                                                    color = if (selected) Color.White else AppColors.InkPrimary,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                                 Text(
-                                                    text = if (mode == CutoutMode.QUALITY) "RMBG-1.4 고화질" else "구글 고속 0.3초",
-                                                    fontSize = 10.sp,
-                                                    color = if (selected) Color.White.copy(alpha = 0.9f) else AppColors.InkSecondary
+                                                    text = when (mode) {
+                                                        CutoutMode.QUALITY -> "RMBG-1.4"
+                                                        CutoutMode.ULTRA -> "BiRefNet"
+                                                        CutoutMode.SPEED -> "구글 0.3초"
+                                                    },
+                                                    fontSize = 9.5.sp,
+                                                    color = if (selected) Color.White.copy(alpha = 0.9f) else AppColors.InkSecondary,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
                                     }
                                 }
                                 Text(
-                                    text = if (state.cutoutMode == CutoutMode.QUALITY) {
-                                        "옷깃·머리카락·신발 경계까지 가장 정교하게 오려요 (약 1.5~3초)"
-                                    } else {
-                                        "기다리거나 멈춤 없이 빠르게 바로 붙여요 (구글 Subject 엔진)"
+                                    text = when (state.cutoutMode) {
+                                        CutoutMode.QUALITY -> "옷깃·머리카락·신발 경계까지 균형 있게 오려요 (약 1.5~3초)"
+                                        CutoutMode.ULTRA -> "머리카락·복잡한 배경까지 초정밀 오리기 (약 109MB · RAM 8GB+ 권장)"
+                                        CutoutMode.SPEED -> "기다리거나 멈춤 없이 빠르게 바로 붙여요 (구글 Subject 엔진)"
                                     },
                                     fontSize = 10.5.sp,
                                     color = AppColors.InkSecondary
@@ -1224,7 +1232,7 @@ fun CalendarScreen(
                                     }
                                 }
 
-                                if (state.cutoutMode == CutoutMode.QUALITY) {
+                                if (state.cutoutMode == CutoutMode.QUALITY || state.cutoutMode == CutoutMode.ULTRA) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1232,7 +1240,11 @@ fun CalendarScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "품질누끼 AI 엔진 (약 42MB)",
+                                                text = if (state.cutoutMode == CutoutMode.ULTRA) {
+                                                    "초정밀 BiRefNet 엔진 (약 109MB)"
+                                                } else {
+                                                    "품질누끼 AI 엔진 (약 42MB)"
+                                                },
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = AppColors.InkPrimary

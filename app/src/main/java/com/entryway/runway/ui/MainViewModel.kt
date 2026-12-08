@@ -656,7 +656,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val targetDay = targetDate.dayOfMonth
         val monthKey = targetYm.toString()
         val nowTime = "%02d:%02d".format(LocalTime.now().hour, LocalTime.now().minute)
-        val modelReady = SubjectCutoutEngine.isModelDownloaded(getApplication())
+        val modelReady = SubjectCutoutEngine.isModelDownloadedForMode(getApplication(), st0.cutoutMode)
 
         if (!forceOriginal && (st0.cutoutMode == CutoutMode.SPEED || modelReady)) {
             // Fast B-plan UX: move directly to Calendar and complete cutout with scanning slot
@@ -2104,7 +2104,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
 
     fun setCutoutMode(mode: CutoutMode) {
-        _uiState.update { it.copy(cutoutMode = mode) }
+        val ready = SubjectCutoutEngine.isModelDownloadedForMode(getApplication(), mode)
+        _uiState.update {
+            it.copy(
+                cutoutMode = mode,
+                isCutoutModelReady = ready,
+                cutoutModelError = null
+            )
+        }
     }
 
     fun toggleStickerBorder() {
@@ -2118,20 +2125,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun preDownloadCutoutModel() {
         val st = _uiState.value
         if (st.cutoutModelProgress != null) return
-        if (SubjectCutoutEngine.isModelDownloaded(getApplication())) {
+        if (SubjectCutoutEngine.isModelDownloadedForMode(getApplication(), st.cutoutMode)) {
             _uiState.update { it.copy(isCutoutModelReady = true, cutoutModelProgress = null, cutoutModelError = null) }
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(cutoutModelProgress = 0f, cutoutModelError = null) }
             runCatching {
-                SubjectCutoutEngine.ensureModelDownloaded(getApplication()) { prog ->
+                val progressCb: (Float) -> Unit = { prog ->
                     _uiState.update {
                         it.copy(
                             cutoutModelProgress = if (prog < 1f) prog else null,
                             isCutoutModelReady = prog >= 1f
                         )
                     }
+                }
+                if (st.cutoutMode == CutoutMode.ULTRA) {
+                    SubjectCutoutEngine.ensureBiRefNetDownloaded(getApplication(), progressCb)
+                } else {
+                    SubjectCutoutEngine.ensureModelDownloaded(getApplication(), progressCb)
                 }
             }.onSuccess {
                 _uiState.update { it.copy(isCutoutModelReady = true, cutoutModelProgress = null, cutoutModelError = null) }

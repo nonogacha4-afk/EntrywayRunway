@@ -36,6 +36,7 @@ import kotlin.math.sqrt
 
 enum class CutoutMode(val label: String) {
     QUALITY("품질누끼"),
+    ULTRA("초정밀"),
     SPEED("속도누끼")
 }
 
@@ -209,6 +210,7 @@ class Sam2CutoutSession(
 /**
  * Memory-safe on-device foreground matting engine supporting:
  * - QUALITY (`CutoutMode.QUALITY`): BRIA RMBG-1.4 INT8 ONNX (~42.3 MB)
+ * - ULTRA (`CutoutMode.ULTRA`): BiRefNet-Lite FP16 ONNX (~109 MB, MIT, 512x512 RAM-safe)
  * - SPEED (`CutoutMode.SPEED`): Google ML Kit Subject Segmentation (~0.3s GPU/NPU)
  */
 object SubjectCutoutEngine {
@@ -217,9 +219,13 @@ object SubjectCutoutEngine {
         "https://huggingface.co/briaai/RMBG-1.4/resolve/main/onnx/model_quantized.onnx"
     private const val MODEL_DIR = "models"
     private const val MODEL_FILE_NAME = "rmbg_1_4_quantized.onnx"
-    private const val LEGACY_BIREFNET_FILE = "birefnet_lite_fp16.onnx"
+    private const val BIREFNET_URL =
+        "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model_fp16.onnx"
+    private const val BIREFNET_FILE_NAME = "birefnet_lite_fp16.onnx"
     private const val LEGACY_MAGICTOUCH_FILE = "interactive_segmentation.task"
     private const val MIN_VALID_MODEL_BYTES = 35_000_000L
+    private const val MIN_VALID_BIREFNET_BYTES = 95_000_000L
+    private const val BIREFNET_INPUT_SIZE = 512
 
     private const val SAM21_SUBDIR = "sam21_tiny"
     private const val SAM21_BASE_URL =
@@ -248,9 +254,23 @@ object SubjectCutoutEngine {
     fun modelFile(context: Context): File =
         File(File(context.filesDir, MODEL_DIR), MODEL_FILE_NAME)
 
+    fun biRefNetModelFile(context: Context): File =
+        File(File(context.filesDir, MODEL_DIR), BIREFNET_FILE_NAME)
+
     fun isModelDownloaded(context: Context): Boolean {
         val file = modelFile(context)
         return file.exists() && file.length() >= MIN_VALID_MODEL_BYTES
+    }
+
+    fun isBiRefNetDownloaded(context: Context): Boolean {
+        val file = biRefNetModelFile(context)
+        return file.exists() && file.length() >= MIN_VALID_BIREFNET_BYTES
+    }
+
+    fun isModelDownloadedForMode(context: Context, mode: CutoutMode): Boolean = when (mode) {
+        CutoutMode.QUALITY -> isModelDownloaded(context)
+        CutoutMode.ULTRA -> isBiRefNetDownloaded(context)
+        CutoutMode.SPEED -> true
     }
 
     suspend fun ensureModelDownloaded(
@@ -258,16 +278,26 @@ object SubjectCutoutEngine {
         onProgress: (Float) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
         downloadMutex.withLock {
-            val modelsDir = File(context.filesDir, MODEL_DIR)
-            // Reclaim 109MB from legacy BiRefNet model if present
-            File(modelsDir, LEGACY_BIREFNET_FILE).takeIf { it.exists() }?.delete()
-            File(modelsDir, "$LEGACY_BIREFNET_FILE.part").takeIf { it.exists() }?.delete()
-
             downloadFileWithProgress(
                 url = MODEL_URL,
                 target = modelFile(context),
                 minBytes = MIN_VALID_MODEL_BYTES,
                 label = "RMBG-1.4",
+                onProgress = onProgress
+            )
+        }
+    }
+
+    suspend fun ensureBiRefNetDownloaded(
+        context: Context,
+        onProgress: (Float) -> Unit = {}
+    ): File = withContext(Dispatchers.IO) {
+        downloadMutex.withLock {
+            downloadFileWithProgress(
+                url = BIREFNET_URL,
+                target = biRefNetModelFile(context),
+                minBytes = MIN_VALID_BIREFNET_BYTES,
+                label = "BiRefNet-Lite",
                 onProgress = onProgress
             )
         }
@@ -410,6 +440,31 @@ object SubjectCutoutEngine {
                         addStickerBorder = addStickerBorder,
                         refinePass = refinePass
                     )
+                } else if (mode == CutoutMode.ULTRA) {
+                    val model = ensureBiRefNetDownloaded(context, onModelProgress)
+                    val (rawMatte, outW, outH) = inferenceMutex.withLock {
+                        val env = OrtEnvironment.getEnvironment()
+                        val opts = OrtSession.SessionOptions().apply {
+                            setIntraOpNumThreads(2)
+                            setInterOpNumThreads(1)
+                            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                            setCPUArenaAllocator(false)
+                            setMemoryPatternOptimization(false)
+                        }
+                        opts.use { sessionOpts ->
+                            env.createSession(model.absolutePath, sessionOpts).use { session ->
+                                runBiRefNetInference(env, session, inferInput)
+                            }
+                        }
+                    }
+                    buildCutoutBitmap(
+                        source = working,
+                        matte = rawMatte,
+                        matteW = outW,
+                        matteH = outH,
+                        addStickerBorder = addStickerBorder,
+                        refinePass = refinePass
+                    )
                 } else {
                     val model = ensureModelDownloaded(context, onModelProgress)
                     val rawMatte = inferenceMutex.withLock {
@@ -545,6 +600,126 @@ object SubjectCutoutEngine {
                 val outTensor = results.get(0) as? OnnxTensor
                     ?: throw IllegalStateException("ONNX 출력 텐서 형식이 올바르지 않습니다.")
                 extractNormalizedMatte(outTensor)
+            }
+        }
+    }
+
+    private fun runBiRefNetInference(
+        env: OrtEnvironment,
+        session: OrtSession,
+        working: Bitmap
+    ): Triple<FloatArray, Int, Int> {
+        val inputName = session.inputNames.firstOrNull()
+            ?: throw IllegalStateException("BiRefNet 입력 텐서를 찾을 수 없습니다.")
+        val inInfo = session.inputInfo[inputName]?.info as? TensorInfo
+        val inType = inInfo?.type ?: OnnxJavaType.FLOAT
+        val inShape = inInfo?.shape
+        val inH = inShape?.getOrNull(2)?.toInt()?.takeIf { it > 0 } ?: BIREFNET_INPUT_SIZE
+        val inW = inShape?.getOrNull(3)?.toInt()?.takeIf { it > 0 } ?: BIREFNET_INPUT_SIZE
+
+        val resized = if (working.width == inW && working.height == inH) {
+            working
+        } else {
+            Bitmap.createScaledBitmap(working, inW, inH, true)
+        }
+        val pixels = IntArray(inW * inH)
+        resized.getPixels(pixels, 0, inW, 0, 0, inW, inH)
+        if (resized !== working && !resized.isRecycled) {
+            resized.recycle()
+        }
+
+        val planeSize = inW * inH
+        val shape = longArrayOf(1L, 3L, inH.toLong(), inW.toLong())
+        val meanR = 0.485f
+        val meanG = 0.456f
+        val meanB = 0.406f
+        val stdR = 0.229f
+        val stdG = 0.224f
+        val stdB = 0.225f
+
+        val inputTensor = if (inType == OnnxJavaType.FLOAT16) {
+            val byteBuffer = ByteBuffer.allocateDirect(3 * planeSize * 2)
+                .order(ByteOrder.nativeOrder())
+            val shortBuffer = byteBuffer.asShortBuffer()
+            for (i in 0 until planeSize) {
+                val c = pixels[i]
+                val r = (((c ushr 16) and 0xFF) / 255f - meanR) / stdR
+                val g = (((c ushr 8) and 0xFF) / 255f - meanG) / stdG
+                val b = ((c and 0xFF) / 255f - meanB) / stdB
+                shortBuffer.put(i, floatToHalf(r))
+                shortBuffer.put(planeSize + i, floatToHalf(g))
+                shortBuffer.put(planeSize * 2 + i, floatToHalf(b))
+            }
+            byteBuffer.rewind()
+            OnnxTensor.createTensor(env, byteBuffer, shape, OnnxJavaType.FLOAT16)
+        } else {
+            val byteBuffer = ByteBuffer.allocateDirect(3 * planeSize * 4)
+                .order(ByteOrder.nativeOrder())
+            val floatBuffer = byteBuffer.asFloatBuffer()
+            for (i in 0 until planeSize) {
+                val c = pixels[i]
+                val r = (((c ushr 16) and 0xFF) / 255f - meanR) / stdR
+                val g = (((c ushr 8) and 0xFF) / 255f - meanG) / stdG
+                val b = ((c and 0xFF) / 255f - meanB) / stdB
+                floatBuffer.put(i, r)
+                floatBuffer.put(planeSize + i, g)
+                floatBuffer.put(planeSize * 2 + i, b)
+            }
+            OnnxTensor.createTensor(env, floatBuffer, shape)
+        }
+
+        return inputTensor.use { tensor ->
+            session.run(mapOf(inputName to tensor)).use { results ->
+                val outIdx = max(0, results.size() - 1)
+                val outTensor = results.get(outIdx) as? OnnxTensor
+                    ?: throw IllegalStateException("BiRefNet 출력 텐서 형식이 올바르지 않습니다.")
+                val outShape = (outTensor.info as? TensorInfo)?.shape
+                val outH = outShape?.getOrNull(outShape.size - 2)?.toInt()?.takeIf { it > 0 } ?: inH
+                val outW = outShape?.getOrNull(outShape.size - 1)?.toInt()?.takeIf { it > 0 } ?: inW
+                val total = outW * outH
+                val outType = (outTensor.info as? TensorInfo)?.type ?: OnnxJavaType.FLOAT
+                val raw = FloatArray(total)
+
+                var minVal = Float.POSITIVE_INFINITY
+                var maxVal = Float.NEGATIVE_INFINITY
+                if (outType == OnnxJavaType.FLOAT16) {
+                    val sb = outTensor.byteBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+                    val count = min(total, sb.remaining())
+                    for (i in 0 until count) {
+                        val v = halfToFloat(sb.get(i))
+                        raw[i] = v
+                        if (v < minVal) minVal = v
+                        if (v > maxVal) maxVal = v
+                    }
+                } else {
+                    val fb = outTensor.floatBuffer
+                    val count = min(total, fb.remaining())
+                    for (i in 0 until count) {
+                        val v = fb.get(i)
+                        raw[i] = v
+                        if (v < minVal) minVal = v
+                        if (v > maxVal) maxVal = v
+                    }
+                }
+
+                if (minVal < -0.05f || maxVal > 1.05f) {
+                    for (i in 0 until total) {
+                        val sig = 1f / (1f + exp(-raw[i].coerceIn(-20f, 20f)))
+                        raw[i] = ((sig - 0.02f) / 0.96f).coerceIn(0f, 1f)
+                    }
+                } else {
+                    val span = maxVal - minVal
+                    if (span > 1e-5f) {
+                        for (i in 0 until total) {
+                            raw[i] = ((raw[i] - minVal) / span).coerceIn(0f, 1f)
+                        }
+                    } else {
+                        for (i in 0 until total) {
+                            raw[i] = raw[i].coerceIn(0f, 1f)
+                        }
+                    }
+                }
+                Triple(raw, outW, outH)
             }
         }
     }
