@@ -1,11 +1,11 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Auto-indexed Line Map (`v1.5.0`, `versionCode = 27`). Refresh after edits with:
+> Auto-indexed Line Map (`v1.5.1`, `versionCode = 28`). Refresh after edits with:
 > `powershell -ExecutionPolicy Bypass -File scripts/update-map.ps1`
 
 ## Build, Scripts & Resources
 - `gradle/libs.versions.toml` — Version catalog (AGP, Kotlin, Compose BOM, CameraX, ONNX Runtime, ML Kit, MediaPipe, Coil)
-- `app/build.gradle.kts` — App config & dependencies (`v1.5.0` / `versionCode 27`)
+- `app/build.gradle.kts` — App config & dependencies (`v1.5.1` / `versionCode 28`)
 - `app/src/main/AndroidManifest.xml` — `largeHeap`, ML Kit metadata, FileProvider
 - `scripts/update-map.ps1` — Automatic Kotlin symbol & line-number indexer
 - `app/src/main/res/drawable-nodpi/` — Google Flow art assets (`ic_launcher_foreground.png`, `ic_cutout_scissors.png`, `ic_settings_gear.png`)
@@ -20,7 +20,7 @@
 - `app/src/main/java/com/entryway/runway/media/GalleryScanner.kt` (149 L) - GalleryScanResult(L19), GalleryScanner(L24), scanRecentPhotos(L28), candidateFromUri(L59), loadBitmapFromUri(L91)
 - `app/src/main/java/com/entryway/runway/media/LocationWeatherService.kt` (139 L) - LocationWeatherInfo(L21), LocationWeatherService(L28), resolveForDate(L32)
 - `app/src/main/java/com/entryway/runway/media/SubjectCutoutEngine.kt` (1326 L) - CutoutMode(L37), ManualEraseStroke(L42), SmartStrokeMode(L47), SmartTouchStroke(L52), DetectedSubjectItem(L57), Sam2CutoutSession(L81), segmentPoints(L94), close(L204), SubjectCutoutEngine(L214), modelFile(L248), isModelDownloaded(L251), ensureModelDownloaded(L256), ensureSam21Downloaded(L276), extractForegroundCutout(L393), applyManualEraseStrokes(L951), openSam2Session(L1060), applyEraseStrokesToMatte(L1162), buildCutoutFromMatte(L1207), detectMultipleSubjects(L1230), buildCutoutFromSelectedSubjects(L1284)
-- `app/src/main/java/com/entryway/runway/media/ThemeCutoutStylizer.kt` (687 L) - ThemeCutoutStylizer(L34), stylize(L52), close(L679)
+- `app/src/main/java/com/entryway/runway/media/ThemeCutoutStylizer.kt` (386 L) - ThemeCutoutStylizer(L21), stylize(L53), close(L383)
 
 ## UI, Components & Screens
 - `app/src/main/java/com/entryway/runway/ui/theme/Theme.kt` (42 L) - AppColors(L8), EntrywayRunwayTheme(L37)

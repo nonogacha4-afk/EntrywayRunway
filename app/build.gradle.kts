@@ -12,8 +12,8 @@ android {
         applicationId = "com.entryway.runway"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.5.0"
+        versionCode = 28
+        versionName = "1.5.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -42,16 +42,9 @@ android {
         buildConfig = true
     }
 
-    androidResources {
-        noCompress += "tflite"
-    }
-
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-        jniLibs {
-            pickFirsts += "**/libtensorflowlite_jni.so"
         }
     }
 }
@@ -75,7 +68,6 @@ dependencies {
     implementation(libs.onnxruntime.android)
     implementation(libs.mlkit.subject.segmentation)
     implementation(libs.mediapipe.tasks.vision)
-    implementation(libs.tensorflow.lite)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.coil.compose)
     implementation(libs.androidx.exifinterface)
