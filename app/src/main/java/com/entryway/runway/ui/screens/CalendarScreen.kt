@@ -63,8 +63,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -72,6 +76,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +104,22 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
+
+private object GhibliPalette {
+    val ParchmentTop = Color(0xFFF8F2E2)
+    val ParchmentBottom = Color(0xFFEDE3CA)
+    val CardCream = Color(0xFFFCF8EC)
+    val CardRecorded = Color(0xFFF0F5E8)
+    val CardSelected = Color(0xFFFFF5D6)
+    val ForestGreen = Color(0xFF4A6B4E)
+    val SageBorder = Color(0xFF8AA686)
+    val WoodBorder = Color(0xFFCBBBA0)
+    val WoodFrame = Color(0xFFB39B7A)
+    val InkEspresso = Color(0xFF352A21)
+    val InkMoss = Color(0xFF6A6152)
+    val SundayBrick = Color(0xFFB8513E)
+    val SaturdaySky = Color(0xFF486B82)
+}
 
 @Composable
 fun CalendarScreen(
@@ -170,12 +191,37 @@ fun CalendarScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AppColors.BgPaper)
+            .background(
+                Brush.verticalGradient(
+                    listOf(GhibliPalette.ParchmentTop, GhibliPalette.ParchmentBottom)
+                )
+            )
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInWindow()
                 containerOriginWindow = Offset(b.left, b.top)
             }
     ) {
+        // Subtle sunlit watercolor wash + botanical leaf silhouette in margins
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFF7D9).copy(alpha = 0.55f), Color.Transparent),
+                    center = Offset(size.width * 0.14f, size.height * 0.08f),
+                    radius = size.width * 0.72f
+                ),
+                center = Offset(size.width * 0.14f, size.height * 0.08f),
+                radius = size.width * 0.72f
+            )
+            val vine = Path().apply {
+                moveTo(0f, size.height * 0.92f)
+                quadraticTo(size.width * 0.18f, size.height * 0.87f, size.width * 0.30f, size.height * 0.96f)
+            }
+            drawPath(
+                path = vine,
+                color = GhibliPalette.ForestGreen.copy(alpha = 0.09f),
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -196,9 +242,17 @@ fun CalendarScreen(
                 onStageLongPress = { day -> actionMenuDay = day }
             )
 
-            // Month navigation & Weather pill
+            // Month navigation & Ghibli Weather pill
             val canStepPrev = season.yearMonth.isAfter(YearMonth.of(2026, 1))
             val canStepNext = season.yearMonth.isBefore(YearMonth.of(2030, 12))
+            val weatherIconRes = rememberDrawableId(
+                when (state.weatherType) {
+                    WeatherType.CLEAR -> "ic_weather_sun"
+                    WeatherType.BLOSSOM -> "ic_weather_sun"
+                    WeatherType.RAIN -> "ic_weather_rain"
+                    WeatherType.SNOW -> "ic_weather_snow"
+                }
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -206,41 +260,61 @@ fun CalendarScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onStepSeason(-1) },
-                        enabled = canStepPrev,
-                        modifier = Modifier.size(30.dp).alpha(if (canStepPrev) 1f else 0.3f)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = GhibliPalette.CardCream,
+                        border = BorderStroke(1.dp, GhibliPalette.WoodBorder),
+                        modifier = Modifier
+                            .size(28.dp)
+                            .alpha(if (canStepPrev) 1f else 0.35f)
+                            .clickable(enabled = canStepPrev) { onStepSeason(-1) }
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "이전 달",
-                            tint = AppColors.InkSecondary
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "이전 달",
+                                tint = GhibliPalette.InkEspresso,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = Color.Transparent,
                         modifier = Modifier.clickable { showMonthPicker = true }
                     ) {
                         Text(
                             text = "${season.monthLabel} ▾",
-                            fontSize = 15.sp,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = AppColors.InkPrimary,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            color = GhibliPalette.InkEspresso,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
-                    IconButton(
-                        onClick = { onStepSeason(1) },
-                        enabled = canStepNext,
-                        modifier = Modifier.size(30.dp).alpha(if (canStepNext) 1f else 0.3f)
+                    Surface(
+                        shape = CircleShape,
+                        color = GhibliPalette.CardCream,
+                        border = BorderStroke(1.dp, GhibliPalette.WoodBorder),
+                        modifier = Modifier
+                            .size(28.dp)
+                            .alpha(if (canStepNext) 1f else 0.35f)
+                            .clickable(enabled = canStepNext) { onStepSeason(1) }
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "다음 달",
-                            tint = AppColors.InkSecondary
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "다음 달",
+                                tint = GhibliPalette.InkEspresso,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -250,49 +324,66 @@ fun CalendarScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = AppColors.CardBg,
-                        border = BorderStroke(1.dp, AppColors.BorderHairline),
+                        color = GhibliPalette.CardCream,
+                        border = BorderStroke(1.dp, GhibliPalette.WoodBorder),
                         modifier = Modifier.clickable { onCycleWeather() }
                     ) {
-                        Text(
-                            text = "${state.weatherType.label} · ${records.size}일",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AppColors.InkSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (weatherIconRes != 0) {
+                                Image(
+                                    painter = painterResource(weatherIconRes),
+                                    contentDescription = state.weatherType.label,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Text(
+                                text = "${state.weatherType.label} · ${records.size}일",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = GhibliPalette.InkEspresso,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
 
                     val hasNewUpdate = state.updateState is UpdateUiState.Available ||
                         state.updateState is UpdateUiState.ReadyToInstall
-                    Box(
+                    Surface(
+                        shape = CircleShape,
+                        color = GhibliPalette.CardCream,
+                        border = BorderStroke(1.dp, GhibliPalette.WoodBorder),
                         modifier = Modifier
                             .size(30.dp)
-                            .clip(CircleShape)
-                            .clickable { showUpdateSheet = true },
-                        contentAlignment = Alignment.Center
+                            .clickable { showUpdateSheet = true }
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_settings_gear),
-                            contentDescription = "앱 정보 및 업데이트",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(23.dp)
-                        )
-                        if (hasNewUpdate) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(AppColors.Terracotta)
+                        Box(contentAlignment = Alignment.Center) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_settings_gear),
+                                contentDescription = "앱 정보 및 업데이트",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(20.dp)
                             )
+                            if (hasNewUpdate) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(AppColors.Terracotta)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Weekday Headers
+            // Weekday Headers (Storybook Serif)
             val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
             Row(
                 modifier = Modifier
@@ -305,9 +396,14 @@ fun CalendarScreen(
                         text = label,
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center,
+                        fontFamily = FontFamily.Serif,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (index == 0) Color(0xFFA65B3E) else AppColors.InkSecondary
+                        fontWeight = FontWeight.Bold,
+                        color = when (index) {
+                            0 -> GhibliPalette.SundayBrick
+                            6 -> GhibliPalette.SaturdaySky
+                            else -> GhibliPalette.InkMoss
+                        }
                     )
                 }
             }
@@ -1284,23 +1380,24 @@ private fun CalendarDayCell(
     )
 
     val borderColor = when {
-        isDropTarget || isSelected || isDraggingSource || isProcessingBgCutout -> AppColors.Terracotta
-        else -> AppColors.BorderHairline
+        isDropTarget || isSelected || isDraggingSource || isProcessingBgCutout -> GhibliPalette.ForestGreen
+        record != null -> GhibliPalette.SageBorder
+        else -> GhibliPalette.WoodBorder.copy(alpha = 0.72f)
     }
     val bgColor = when {
-        isDropTarget || isSelected || isProcessingBgCutout -> AppColors.AccentSoft
-        record != null -> AppColors.CardBg
-        else -> AppColors.CardBg.copy(alpha = 0.68f)
+        isDropTarget || isSelected || isProcessingBgCutout -> GhibliPalette.CardSelected
+        record != null -> GhibliPalette.CardRecorded
+        else -> GhibliPalette.CardCream.copy(alpha = 0.84f)
     }
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .border(
-                width = if (isSelected || isDropTarget || isProcessingBgCutout) 1.6.dp else 1.dp,
+                width = if (isSelected || isDropTarget || isProcessingBgCutout) 1.8.dp else 1.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             )
             .alpha(if (isDraggingSource) 0.35f else 1f)
             .onGloballyPositioned { coords ->
@@ -1337,16 +1434,27 @@ private fun CalendarDayCell(
     ) {
         Text(
             text = day.toString(),
+            fontFamily = FontFamily.Serif,
             fontSize = 10.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+            fontWeight = if (isSelected || record != null) FontWeight.Bold else FontWeight.SemiBold,
             color = when {
-                isSelected || isProcessingBgCutout -> AppColors.Terracotta
-                isSunday -> Color(0xFFA65B3E)
-                record != null -> AppColors.InkPrimary
-                else -> AppColors.InkSecondary
+                isSelected || isProcessingBgCutout -> GhibliPalette.ForestGreen
+                isSunday -> GhibliPalette.SundayBrick
+                record != null -> GhibliPalette.InkEspresso
+                else -> GhibliPalette.InkMoss
             },
             modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 1.dp)
         )
+        if (record != null && !isProcessingBgCutout && !isDropTarget) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 3.dp)
+                    .size(4.5.dp)
+                    .clip(CircleShape)
+                    .background(GhibliPalette.ForestGreen.copy(alpha = 0.78f))
+            )
+        }
 
         if (isProcessingBgCutout) {
             Column(
@@ -1423,9 +1531,9 @@ private fun SeasonalArtwallStage(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9.4f)
-            .clip(RoundedCornerShape(14.dp))
-            .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(14.dp))
-            .background(AppColors.MutedSurface)
+            .clip(RoundedCornerShape(18.dp))
+            .border(2.dp, GhibliPalette.WoodFrame, RoundedCornerShape(18.dp))
+            .background(GhibliPalette.ParchmentBottom)
             .combinedClickable(
                 onClick = onCycleWeather,
                 onLongClick = {
@@ -1443,6 +1551,19 @@ private fun SeasonalArtwallStage(
                 modifier = Modifier.fillMaxSize()
             )
         }
+
+        // Ghibli warm golden-hour morning sunbeam wash
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFF4CC).copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(120f, 60f),
+                        radius = 750f
+                    )
+                )
+        )
 
         WeatherParticleCanvas(
             weather = weather,
@@ -1478,36 +1599,37 @@ private fun SeasonalArtwallStage(
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = Color.White.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, AppColors.BorderHairline)
+                color = GhibliPalette.CardCream.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, GhibliPalette.WoodBorder)
             ) {
                 Text(
                     text = memoLabel,
+                    fontFamily = FontFamily.Serif,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppColors.InkPrimary,
+                    fontWeight = FontWeight.Bold,
+                    color = GhibliPalette.InkEspresso,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                 )
             }
 
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = Color.White.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, AppColors.BorderHairline)
+                color = GhibliPalette.CardCream.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, GhibliPalette.WoodBorder)
             ) {
                 Row(modifier = Modifier.padding(2.dp)) {
                     StageViewMode.entries.forEach { mode ->
                         val active = mode == stageMode
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = if (active) AppColors.Terracotta else Color.Transparent,
+                            color = if (active) GhibliPalette.ForestGreen else Color.Transparent,
                             modifier = Modifier.clickable { onSelectStageMode(mode) }
                         ) {
                             Text(
                                 text = mode.label,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (active) Color.White else AppColors.InkSecondary,
+                                color = if (active) Color.White else GhibliPalette.InkMoss,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }

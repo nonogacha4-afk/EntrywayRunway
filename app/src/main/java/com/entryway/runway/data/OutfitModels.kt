@@ -38,10 +38,10 @@ data class SeasonPreset(
 fun seasonForYearMonth(ym: YearMonth): SeasonPreset {
     val month = ym.monthValue
     val (seasonId, weather, bgName) = when (month) {
-        in 3..5 -> Triple(SeasonId.SPRING, WeatherType.BLOSSOM, "season_spring")
-        in 6..8 -> Triple(SeasonId.SUMMER, WeatherType.CLEAR, "season_summer")
-        in 9..11 -> Triple(SeasonId.AUTUMN, WeatherType.CLEAR, "season_autumn")
-        else -> Triple(SeasonId.WINTER, WeatherType.SNOW, "season_winter")
+        in 3..5 -> Triple(SeasonId.SPRING, WeatherType.BLOSSOM, "ghibli_spring")
+        in 6..8 -> Triple(SeasonId.SUMMER, WeatherType.CLEAR, "ghibli_summer")
+        in 9..11 -> Triple(SeasonId.AUTUMN, WeatherType.CLEAR, "ghibli_autumn")
+        else -> Triple(SeasonId.WINTER, WeatherType.SNOW, "ghibli_winter")
     }
     val leadingEmpty = ym.atDay(1).dayOfWeek.value % 7 // Sun = 0 .. Sat = 6
     return SeasonPreset(
