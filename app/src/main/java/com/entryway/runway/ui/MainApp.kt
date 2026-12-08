@@ -76,14 +76,25 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
         }
     }
 
+    val calTheme = state.currentCalendarTheme.palette
+    val isCalendarTab = state.activeTab == MainTab.CALENDAR
     Scaffold(
-        containerColor = if (isCamera) AppColors.CameraBg else AppColors.BgPaper,
+        containerColor = when {
+            isCamera -> AppColors.CameraBg
+            isCalendarTab -> Color(calTheme.bgTop)
+            else -> AppColors.BgPaper
+        },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (!isCamera) {
                 WatercolorBottomBar(
                     activeTab = state.activeTab,
-                    onSelectTab = viewModel::selectTab
+                    onSelectTab = viewModel::selectTab,
+                    barBg = if (isCalendarTab) Color(calTheme.cardBase) else AppColors.CardBg,
+                    borderColor = if (isCalendarTab) Color(calTheme.borderSubtle) else AppColors.BorderHairline,
+                    activeAccent = if (isCalendarTab) Color(calTheme.accentPrimary) else AppColors.Terracotta,
+                    activeSoftBg = if (isCalendarTab) Color(calTheme.accentSoft).copy(alpha = 0.20f) else AppColors.AccentSoft,
+                    inactiveInk = if (isCalendarTab) Color(calTheme.inkSecondary) else AppColors.InkSecondary
                 )
             }
         }
@@ -121,7 +132,8 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onRefineDayCutout = viewModel::refineExistingCutout,
                     onOpenBrushEditor = { ym, day -> viewModel.openCutoutBrushEditor(ym, day, fromImportBatch = false) },
                     onMinimizeBgCutout = viewModel::minimizeBgCutoutModal,
-                    onRefreshCalendarWeather = viewModel::refreshCalendarSelectedDayWeather
+                    onRefreshCalendarWeather = viewModel::refreshCalendarSelectedDayWeather,
+                    onSelectCalendarTheme = viewModel::selectCalendarTheme
                 )
                 MainTab.CAMERA -> CameraScreen(
                     state = state,
@@ -197,7 +209,12 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
 @Composable
 private fun WatercolorBottomBar(
     activeTab: MainTab,
-    onSelectTab: (MainTab) -> Unit
+    onSelectTab: (MainTab) -> Unit,
+    barBg: Color = AppColors.CardBg,
+    borderColor: Color = AppColors.BorderHairline,
+    activeAccent: Color = AppColors.Terracotta,
+    activeSoftBg: Color = AppColors.AccentSoft,
+    inactiveInk: Color = AppColors.InkSecondary
 ) {
     val iconNames = mapOf(
         MainTab.CALENDAR to "nav_calendar",
@@ -209,10 +226,10 @@ private fun WatercolorBottomBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(AppColors.CardBg)
+            .background(barBg)
             .navigationBarsPadding()
     ) {
-        HorizontalDivider(color = AppColors.BorderHairline)
+        HorizontalDivider(color = borderColor)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -233,7 +250,7 @@ private fun WatercolorBottomBar(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (active) AppColors.AccentSoft else Color.Transparent
+                        color = if (active) activeSoftBg else Color.Transparent
                     ) {
                         Box(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
@@ -255,7 +272,7 @@ private fun WatercolorBottomBar(
                         text = tab.label,
                         fontSize = 11.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = if (active) AppColors.Terracotta else AppColors.InkSecondary
+                        color = if (active) activeAccent else inactiveInk
                     )
                 }
             }

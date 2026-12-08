@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -54,6 +55,11 @@ fun PaperDollStand(
     interactivePoke: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     phaseOffset: Float = 0f,
+    useEntranceDrop: Boolean = true,
+    shadowColor: Color = Color(0xFF3A2D22),
+    shadowOffsetXDp: Float = 0f,
+    shadowScale: Float = 1f,
+    extraTiltDeg: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -70,7 +76,13 @@ fun PaperDollStand(
     val pokeHopDp = remember { Animatable(0f) }
     val pokeTiltDeg = remember { Animatable(0f) }
 
-    LaunchedEffect(landingKey) {
+    LaunchedEffect(landingKey, useEntranceDrop) {
+        if (!useEntranceDrop) {
+            landDropDp.snapTo(0f)
+            landScaleX.snapTo(1f)
+            landScaleY.snapTo(1f)
+            return@LaunchedEffect
+        }
         landDropDp.snapTo(-16f)
         landScaleX.snapTo(1.06f)
         landScaleY.snapTo(0.92f)
@@ -159,15 +171,16 @@ fun PaperDollStand(
         modifier = boxModifier,
         contentAlignment = Alignment.BottomCenter
     ) {
-        // Soft floor stand shadow reacting dynamically to hop height
+        // Soft floor stand shadow reacting dynamically to hop height & light vector
         Canvas(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .width((68f * shadowFactor).dp)
-                .height(9.dp)
+                .offset(x = shadowOffsetXDp.dp)
+                .width((68f * shadowFactor * shadowScale.coerceIn(0.55f, 1.15f)).dp)
+                .height((9f * shadowScale.coerceIn(0.65f, 1.1f)).dp)
         ) {
             drawOval(
-                color = Color(0xFF3A2D22).copy(alpha = 0.20f * shadowFactor)
+                color = shadowColor.copy(alpha = 0.22f * shadowFactor)
             )
         }
 
@@ -183,7 +196,7 @@ fun PaperDollStand(
                     translationY = totalOffsetYPx
                     scaleX = landScaleX.value
                     scaleY = landScaleY.value * breathingScaleY
-                    rotationZ = idleTiltDeg + walkTiltDeg + pokeTiltDeg.value
+                    rotationZ = idleTiltDeg + walkTiltDeg + pokeTiltDeg.value + extraTiltDeg
                 }
         )
     }

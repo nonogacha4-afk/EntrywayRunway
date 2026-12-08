@@ -1,6 +1,7 @@
 package com.entryway.runway.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -18,7 +19,9 @@ import androidx.lifecycle.viewModelScope
 import com.entryway.runway.BuildConfig
 import com.entryway.runway.data.AppUpdater
 import com.entryway.runway.data.BackdropVisual
+import com.entryway.runway.data.CalendarThemeSpec
 import com.entryway.runway.data.DefaultImportWindows
+import com.entryway.runway.data.findCalendarTheme
 import com.entryway.runway.data.DefaultRunwayBackdrops
 import com.entryway.runway.data.ImportCandidate
 import com.entryway.runway.data.ImportDatePreset
@@ -128,6 +131,7 @@ sealed interface UpdateUiState {
 data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
     val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
+    val calendarThemeId: String = "ghibli",
     val weatherType: WeatherType = seasonForYearMonth(clampYearMonth(YearMonth.now())).defaultWeather,
     val selectedDayWeather: LocationWeatherInfo? = null,
     val stageMode: StageViewMode = StageViewMode.SINGLE,
@@ -207,6 +211,7 @@ data class MainUiState(
     val updateState: UpdateUiState = UpdateUiState.Idle
 ) {
     val currentSeason: SeasonPreset get() = seasonForYearMonth(activeYearMonth)
+    val currentCalendarTheme: CalendarThemeSpec get() = findCalendarTheme(calendarThemeId)
     val currentMonthKey: String get() = activeYearMonth.toString()
     val currentRecords: Map<Int, OutfitRecord> get() = recordsByMonth[currentMonthKey].orEmpty()
     val currentWindow: ImportWindow get() = DefaultImportWindows[windowIdx]
@@ -272,6 +277,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = OutfitRepository(application)
     private val scanner = GalleryScanner(application)
     private val locationWeatherService = LocationWeatherService(application)
+    private val prefs = application.getSharedPreferences("entryway_prefs", Context.MODE_PRIVATE)
 
     private val today = LocalDate.now()
     private val shortFmt = DateTimeFormatter.ofPattern("MM.dd")
@@ -284,6 +290,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         MainUiState(
+            calendarThemeId = prefs.getString("calendar_theme_id", "ghibli") ?: "ghibli",
             datePresets = defaultPresets,
             dateStart = today.minusDays(6),
             dateEnd = today,
@@ -2022,6 +2029,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
     // IN-APP UPDATER
     // ==========================================
+
+    fun selectCalendarTheme(themeId: String) {
+        val resolved = findCalendarTheme(themeId).id
+        prefs.edit().putString("calendar_theme_id", resolved).apply()
+        _uiState.update { it.copy(calendarThemeId = resolved) }
+    }
 
     fun setCutoutMode(mode: CutoutMode) {
         _uiState.update { it.copy(cutoutMode = mode) }
