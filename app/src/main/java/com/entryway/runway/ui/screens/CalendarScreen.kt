@@ -296,11 +296,17 @@ fun CalendarScreen(
             val activeWeatherInfo = selectedRec?.takeIf { it.weatherKey != null }?.let {
                 LocationWeatherInfo(it.locationLabel, it.weatherKey, it.weatherLabel, it.tempC)
             } ?: state.selectedDayWeather
+            val resolvedWeatherKey = activeWeatherInfo?.weatherKey ?: when (state.weatherType) {
+                WeatherType.RAIN -> "rain"
+                WeatherType.SNOW -> "snow"
+                WeatherType.CLEAR, WeatherType.BLOSSOM -> "sun"
+            }
             SeasonalArtwallStage(
                 seasonBgName = season.bgDrawableName,
                 theme = theme,
                 uiColors = uiColors,
                 weather = state.weatherType,
+                weatherKey = resolvedWeatherKey,
                 stageMode = state.stageMode,
                 selectedDay = state.selectedDay,
                 leadingEmpty = season.leadingEmpty,
@@ -315,27 +321,9 @@ fun CalendarScreen(
                 onToggleStageCutoutStyle = onToggleStageCutoutStyle
             )
 
-            // Month navigation & Real Weather pill
+            // Month navigation & Settings button (clean row, zero clutter banner)
             val canStepPrev = season.yearMonth.isAfter(YearMonth.of(2026, 1))
             val canStepNext = season.yearMonth.isBefore(YearMonth.of(2030, 12))
-            val headerWeatherIconRes = rememberDrawableId(
-                when (activeWeatherInfo?.weatherKey) {
-                    "sun" -> "ic_weather_sun"
-                    "cloud" -> "ic_weather_cloud"
-                    "rain" -> "ic_weather_rain"
-                    "snow" -> "ic_weather_snow"
-                    else -> when (state.weatherType) {
-                        WeatherType.CLEAR, WeatherType.BLOSSOM -> "ic_weather_sun"
-                        WeatherType.RAIN -> "ic_weather_rain"
-                        WeatherType.SNOW -> "ic_weather_snow"
-                    }
-                }
-            )
-            val headerWeatherText = if (activeWeatherInfo?.weatherLabel != null && activeWeatherInfo.tempC != null) {
-                "${activeWeatherInfo.weatherLabel} ${activeWeatherInfo.tempC}° · ${records.size}일"
-            } else {
-                "${state.weatherType.label} · ${records.size}일"
-            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -401,66 +389,32 @@ fun CalendarScreen(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                val hasNewUpdate = state.updateState is UpdateUiState.Available ||
+                    state.updateState is UpdateUiState.ReadyToInstall
+                Surface(
+                    shape = CircleShape,
+                    color = uiColors.cardBase,
+                    border = BorderStroke(1.dp, uiColors.borderSubtle),
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clickable { showUpdateSheet = true }
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = uiColors.cardBase,
-                        border = BorderStroke(1.dp, uiColors.borderSubtle),
-                        modifier = Modifier.clickable { onCycleWeather() }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (headerWeatherIconRes != 0) {
-                                Image(
-                                    painter = painterResource(headerWeatherIconRes),
-                                    contentDescription = headerWeatherText,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            }
-                            Text(
-                                text = headerWeatherText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = uiColors.inkPrimary,
-                                maxLines = 1,
-                                softWrap = false
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_settings_gear),
+                            contentDescription = "앱 정보 및 업데이트",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        if (hasNewUpdate) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(uiColors.accentPrimary)
                             )
-                        }
-                    }
-
-                    val hasNewUpdate = state.updateState is UpdateUiState.Available ||
-                        state.updateState is UpdateUiState.ReadyToInstall
-                    Surface(
-                        shape = CircleShape,
-                        color = uiColors.cardBase,
-                        border = BorderStroke(1.dp, uiColors.borderSubtle),
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clickable { showUpdateSheet = true }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_settings_gear),
-                                contentDescription = "앱 정보 및 업데이트",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            if (hasNewUpdate) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(4.dp)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(uiColors.accentPrimary)
-                                )
-                            }
                         }
                     }
                 }
@@ -1618,6 +1572,7 @@ private fun SeasonalArtwallStage(
     theme: CalendarThemeSpec,
     uiColors: CalendarUiColors,
     weather: WeatherType,
+    weatherKey: String,
     stageMode: StageViewMode,
     selectedDay: Int,
     leadingEmpty: Int,
@@ -1636,8 +1591,7 @@ private fun SeasonalArtwallStage(
     val activeBgName = theme.drawableName ?: seasonBgName
     val bgRes = rememberDrawableId(activeBgName)
     val sortedKeys = remember(records) { records.keys.sorted() }
-    val fallbackDay = sortedKeys.lastOrNull()
-    val heroRecord = records[selectedDay] ?: fallbackDay?.let { records[it] }
+    val heroRecord = records[selectedDay]
 
     // Composition-metadata-driven choreography for single hero record
     var replayNonce by remember { mutableIntStateOf(0) }
@@ -1696,9 +1650,8 @@ private fun SeasonalArtwallStage(
                     }
                 },
                 onLongClick = {
-                    val targetDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onStageLongPress(targetDay)
+                    onStageLongPress(selectedDay)
                 }
             )
     ) {
@@ -1738,8 +1691,24 @@ private fun SeasonalArtwallStage(
         )
 
         WeatherParticleCanvas(
+            weatherKey = weatherKey,
             weather = weather,
+            sunbeamColor = uiColors.sunbeamTint,
             modifier = Modifier.fillMaxSize()
+        )
+
+        // Top-left Date Weather Icon matched to active art-style theme (pure icon, zero pill/text)
+        StageWeatherThemeIcon(
+            weatherKey = weatherKey,
+            themeId = theme.id,
+            accentColor = uiColors.accentPrimary,
+            inkColor = uiColors.inkPrimary,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp)
+                .size(28.dp)
+                .semantics { contentDescription = "선택 날짜 날씨" }
+                .clickable { onCycleWeather() }
         )
 
         // Top-right Mode Switcher (Theme-Adaptive Handcrafted Icons Only)
@@ -1789,7 +1758,6 @@ private fun SeasonalArtwallStage(
             when (stageMode) {
                 StageViewMode.SINGLE -> {
                     if (heroRecord != null) {
-                        val activeDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.BottomCenter
@@ -1799,7 +1767,7 @@ private fun SeasonalArtwallStage(
                             PaperDollStand(
                                 record = heroRecord,
                                 contentDescription = "오늘의 코디",
-                                landingKey = "${activeDay}_${heroRecord.cutoutPath ?: heroRecord.originalPath}_${theme.id}",
+                                landingKey = "${selectedDay}_${heroRecord.cutoutPath ?: heroRecord.originalPath}_${theme.id}",
                                 interactivePoke = true,
                                 useEntranceDrop = false,
                                 shadowColor = Color(meta.shadowColorArgb),
@@ -1809,7 +1777,7 @@ private fun SeasonalArtwallStage(
                                 overrideBitmap = if (isStageCutoutStylized) styledStageBitmap else null,
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onStageLongPress(activeDay)
+                                    onStageLongPress(selectedDay)
                                 },
                                 modifier = Modifier
                                     .fillMaxHeight(0.86f)
@@ -1820,21 +1788,6 @@ private fun SeasonalArtwallStage(
                                         scaleX = curScale
                                         scaleY = curScale
                                     }
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = uiColors.cardBase.copy(alpha = 0.90f),
-                            border = BorderStroke(1.dp, uiColors.borderSubtle),
-                            modifier = Modifier.align(Alignment.Center)
-                        ) {
-                            Text(
-                                text = "촬영하거나 채우기로 첫 등원룩을 남겨보세요",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = uiColors.inkSecondary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -2074,6 +2027,146 @@ private fun StageModeThemeIcon(
     }
 }
 
+@Composable
+private fun StageWeatherThemeIcon(
+    weatherKey: String,
+    themeId: String,
+    accentColor: Color,
+    inkColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeW = when (themeId) {
+            "doodle" -> 2.1.dp.toPx()
+            "sketch", "hanok" -> 1.3.dp.toPx()
+            else -> 1.7.dp.toPx()
+        }
+        val stroke = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val sunFill = when (themeId) {
+            "citypop" -> Color(0xFFFF9B6A)
+            "riso" -> Color(0xFFD96A42)
+            "sketch", "hanok" -> Color(0xFFE8B954)
+            else -> Color(0xFFFFC947)
+        }
+        val lineTint = if (themeId == "sketch" || themeId == "hanok") inkColor else Color(0xFFFFFDF6)
+        val rainColor = if (themeId == "riso") accentColor else Color(0xFF69A8D8)
+
+        // Subtle soft backdrop glow so weather icon always reads clearly over any sky
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.16f),
+            radius = w * 0.48f,
+            center = Offset(w * 0.5f, h * 0.5f)
+        )
+
+        if (themeId == "pixel") {
+            val u = w / 12f
+            when (weatherKey) {
+                "sun" -> {
+                    drawRect(sunFill, Offset(u * 4f, u * 4f), Size(u * 4f, u * 4f))
+                    drawRect(sunFill, Offset(u * 5f, u * 1.5f), Size(u * 2f, u * 1.6f))
+                    drawRect(sunFill, Offset(u * 5f, u * 8.9f), Size(u * 2f, u * 1.6f))
+                    drawRect(sunFill, Offset(u * 1.5f, u * 5f), Size(u * 1.6f, u * 2f))
+                    drawRect(sunFill, Offset(u * 8.9f, u * 5f), Size(u * 1.6f, u * 2f))
+                    drawRect(sunFill, Offset(u * 2.2f, u * 2.2f), Size(u * 1.4f, u * 1.4f))
+                    drawRect(sunFill, Offset(u * 8.4f, u * 2.2f), Size(u * 1.4f, u * 1.4f))
+                    drawRect(sunFill, Offset(u * 2.2f, u * 8.4f), Size(u * 1.4f, u * 1.4f))
+                    drawRect(sunFill, Offset(u * 8.4f, u * 8.4f), Size(u * 1.4f, u * 1.4f))
+                }
+                "cloud" -> {
+                    drawRect(Color(0xFFFDFBF5), Offset(u * 2f, u * 5f), Size(u * 8f, u * 3.5f))
+                    drawRect(Color(0xFFFDFBF5), Offset(u * 3.5f, u * 3f), Size(u * 4.5f, u * 2.5f))
+                    drawRect(Color(0xFFD5DCE2), Offset(u * 2f, u * 8f), Size(u * 8f, u * 1f))
+                }
+                "rain" -> {
+                    drawRect(Color(0xFFE7EEF4), Offset(u * 2f, u * 3f), Size(u * 8f, u * 3f))
+                    drawRect(Color(0xFFE7EEF4), Offset(u * 3.5f, u * 1.6f), Size(u * 4.5f, u * 1.8f))
+                    drawRect(rainColor, Offset(u * 3f, u * 7.2f), Size(u * 1.2f, u * 2.4f))
+                    drawRect(rainColor, Offset(u * 5.6f, u * 7.8f), Size(u * 1.2f, u * 2.4f))
+                    drawRect(rainColor, Offset(u * 8.2f, u * 7.0f), Size(u * 1.2f, u * 2.4f))
+                }
+                else -> { // snow
+                    drawRect(Color.White, Offset(u * 5.2f, u * 1.5f), Size(u * 1.6f, u * 9f))
+                    drawRect(Color.White, Offset(u * 1.5f, u * 5.2f), Size(u * 9f, u * 1.6f))
+                    drawRect(Color.White, Offset(u * 3f, u * 3f), Size(u * 1.5f, u * 1.5f))
+                    drawRect(Color.White, Offset(u * 7.5f, u * 3f), Size(u * 1.5f, u * 1.5f))
+                    drawRect(Color.White, Offset(u * 3f, u * 7.5f), Size(u * 1.5f, u * 1.5f))
+                    drawRect(Color.White, Offset(u * 7.5f, u * 7.5f), Size(u * 1.5f, u * 1.5f))
+                }
+            }
+            return@Canvas
+        }
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        when (weatherKey) {
+            "sun" -> {
+                if (themeId == "sketch" || themeId == "doodle") {
+                    drawCircle(sunFill.copy(alpha = 0.25f), radius = w * 0.22f, center = Offset(cx, cy))
+                    drawCircle(sunFill, radius = w * 0.22f, center = Offset(cx, cy), style = stroke)
+                } else {
+                    drawCircle(sunFill.copy(alpha = 0.28f), radius = w * 0.32f, center = Offset(cx, cy))
+                    drawCircle(sunFill, radius = w * 0.21f, center = Offset(cx, cy))
+                }
+                for (k in 0 until 8) {
+                    val ang = Math.toRadians(k * 45.0)
+                    val r1 = w * 0.29f
+                    val r2 = if (themeId == "doodle" && k % 2 == 1) w * 0.44f else w * 0.40f
+                    drawLine(
+                        color = sunFill,
+                        start = Offset(cx + cos(ang).toFloat() * r1, cy + sin(ang).toFloat() * r1),
+                        end = Offset(cx + cos(ang).toFloat() * r2, cy + sin(ang).toFloat() * r2),
+                        strokeWidth = strokeW,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            "cloud" -> {
+                val fill = if (themeId == "sketch" || themeId == "hanok") Color.Transparent else Color(0xFFFDFBF4).copy(alpha = 0.92f)
+                val cloudStroke = if (themeId == "sketch" || themeId == "hanok") inkColor else Color(0xFFFFFFFF)
+                drawCircle(fill, radius = w * 0.17f, center = Offset(w * 0.40f, h * 0.44f))
+                drawCircle(fill, radius = w * 0.14f, center = Offset(w * 0.63f, h * 0.49f))
+                drawRoundRect(
+                    color = fill,
+                    topLeft = Offset(w * 0.19f, h * 0.47f),
+                    size = Size(w * 0.62f, h * 0.26f),
+                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f)
+                )
+                drawArc(cloudStroke, 180f, 180f, false, topLeft = Offset(w * 0.24f, h * 0.28f), size = Size(w * 0.34f, h * 0.34f), style = stroke)
+                drawArc(cloudStroke, 200f, 160f, false, topLeft = Offset(w * 0.50f, h * 0.36f), size = Size(w * 0.26f, h * 0.26f), style = stroke)
+                drawLine(cloudStroke, Offset(w * 0.24f, h * 0.72f), Offset(w * 0.76f, h * 0.72f), strokeWidth = strokeW, cap = StrokeCap.Round)
+            }
+            "rain" -> {
+                val cloudStroke = if (themeId == "sketch" || themeId == "hanok") inkColor else lineTint
+                drawArc(cloudStroke, 180f, 180f, false, topLeft = Offset(w * 0.24f, h * 0.20f), size = Size(w * 0.34f, h * 0.32f), style = stroke)
+                drawArc(cloudStroke, 200f, 160f, false, topLeft = Offset(w * 0.50f, h * 0.27f), size = Size(w * 0.26f, h * 0.25f), style = stroke)
+                drawLine(cloudStroke, Offset(w * 0.22f, h * 0.56f), Offset(w * 0.78f, h * 0.56f), strokeWidth = strokeW, cap = StrokeCap.Round)
+                listOf(0.32f, 0.52f, 0.70f).forEachIndexed { idx, rx ->
+                    val topY = h * (0.64f + (idx % 2) * 0.05f)
+                    drawLine(
+                        color = rainColor,
+                        start = Offset(w * rx, topY),
+                        end = Offset(w * rx - w * 0.06f, topY + h * 0.18f),
+                        strokeWidth = strokeW,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            else -> { // snow
+                val snowStroke = if (themeId == "sketch" || themeId == "hanok") inkColor else Color.White
+                for (k in 0 until 3) {
+                    val ang = Math.toRadians(k * 60.0)
+                    val dx = cos(ang).toFloat() * w * 0.34f
+                    val dy = sin(ang).toFloat() * h * 0.34f
+                    drawLine(snowStroke, Offset(cx - dx, cy - dy), Offset(cx + dx, cy + dy), strokeWidth = strokeW, cap = StrokeCap.Round)
+                }
+                drawCircle(snowStroke, radius = w * 0.07f, center = Offset(cx, cy))
+            }
+        }
+    }
+}
+
 private data class ParticleSpec(
     var x: Float,
     var y: Float,
@@ -2085,48 +2178,67 @@ private data class ParticleSpec(
 
 @Composable
 private fun WeatherParticleCanvas(
+    weatherKey: String,
     weather: WeatherType,
+    sunbeamColor: Color,
     modifier: Modifier = Modifier
 ) {
-    if (weather == WeatherType.CLEAR) return
+    val activeEffect = when (weatherKey) {
+        "rain" -> "rain"
+        "snow" -> "snow"
+        "cloud" -> "cloud"
+        else -> if (weather == WeatherType.BLOSSOM) "blossom" else "sun"
+    }
 
-    val particles = remember {
-        List(32) {
+    val particles = remember(activeEffect) {
+        val count = if (activeEffect == "cloud") 4 else 28
+        List(count) { idx ->
             ParticleSpec(
-                x = Random.nextFloat(),
-                y = Random.nextFloat(),
-                r = 2f + Random.nextFloat() * 3.5f,
+                x = if (activeEffect == "cloud") (idx * 0.32f) else Random.nextFloat(),
+                y = if (activeEffect == "cloud") (0.12f + (idx % 3) * 0.09f) else Random.nextFloat(),
+                r = if (activeEffect == "cloud") (22f + idx * 5f) else (2f + Random.nextFloat() * 3.5f),
                 vy = 0.04f + Random.nextFloat() * 0.06f,
-                vx = (Random.nextFloat() - 0.5f) * 0.02f,
+                vx = 0.015f + Random.nextFloat() * 0.018f,
                 phase = Random.nextFloat() * 6.28f
             )
         }
     }
     var frameTick by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(weather) {
+    LaunchedEffect(activeEffect) {
         while (true) {
             delay(33L)
             val dt = 0.033f
             particles.forEach { p ->
-                when (weather) {
-                    WeatherType.SNOW -> {
+                when (activeEffect) {
+                    "snow" -> {
                         p.y += p.vy * dt
                         p.phase += dt * 1.6f
                         if (p.y > 1.04f) { p.y = -0.04f; p.x = Random.nextFloat() }
                     }
-                    WeatherType.RAIN -> {
-                        p.y += (p.vy * 4.2f) * dt
-                        p.x += -0.04f * dt
+                    "rain" -> {
+                        p.y += (p.vy * 4.5f) * dt
+                        p.x += -0.05f * dt
                         if (p.y > 1.06f) { p.y = -0.06f; p.x = Random.nextFloat() }
                     }
-                    WeatherType.BLOSSOM -> {
-                        p.y += (p.vy * 1.3f) * dt
+                    "cloud" -> {
+                        p.x += p.vx * dt
+                        p.phase += dt * 0.7f
+                        if (p.x > 1.22f) { p.x = -0.22f }
+                    }
+                    "blossom" -> {
+                        p.y += (p.vy * 1.25f) * dt
                         p.x += 0.025f * dt
                         p.phase += dt * 1.5f
                         if (p.y > 1.06f || p.x > 1.06f) { p.y = -0.04f; p.x = Random.nextFloat() * 0.9f }
                     }
-                    WeatherType.CLEAR -> Unit
+                    else -> { // sun dust motes
+                        p.y -= (p.vy * 0.25f) * dt
+                        p.x += 0.008f * dt
+                        p.phase += dt * 1.3f
+                        if (p.y < -0.04f) { p.y = 1.02f; p.x = Random.nextFloat() }
+                        if (p.x > 1.04f) { p.x = -0.02f }
+                    }
                 }
             }
             frameTick++
@@ -2137,33 +2249,64 @@ private fun WeatherParticleCanvas(
         val unusedTick = frameTick
         val w = size.width
         val h = size.height
+        if (activeEffect == "sun") {
+            drawLine(
+                color = sunbeamColor.copy(alpha = 0.14f),
+                start = Offset(w * 0.08f, 0f),
+                end = Offset(w * 0.48f, h * 0.95f),
+                strokeWidth = w * 0.18f
+            )
+        }
         particles.forEach { p ->
-            val px = (p.x * w + sin(p.phase) * 6f).coerceIn(0f, w)
+            val px = if (activeEffect == "cloud") p.x * w else (p.x * w + sin(p.phase) * 6f).coerceIn(0f, w)
             val py = p.y * h
-            when (weather) {
-                WeatherType.SNOW -> {
+            when (activeEffect) {
+                "snow" -> {
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = Color.White.copy(alpha = 0.76f),
                         radius = p.r,
                         center = Offset(px, py)
                     )
                 }
-                WeatherType.RAIN -> {
+                "rain" -> {
                     drawLine(
-                        color = Color(0xFFB4C8DA).copy(alpha = 0.6f),
+                        color = Color(0xFFA8C4DE).copy(alpha = 0.65f),
                         start = Offset(px, py),
-                        end = Offset(px - 4f, py + 16f),
-                        strokeWidth = 2f
+                        end = Offset(px - 5f, py + 18f),
+                        strokeWidth = 2f,
+                        cap = StrokeCap.Round
                     )
+                    if (p.y > 0.84f) {
+                        drawOval(
+                            color = Color.White.copy(alpha = 0.24f),
+                            topLeft = Offset(px - 7f, py + 15f),
+                            size = Size(12f, 4f),
+                            style = Stroke(width = 1.2f)
+                        )
+                    }
                 }
-                WeatherType.BLOSSOM -> {
+                "cloud" -> {
+                    val driftY = py + sin(p.phase) * 4f
+                    val puffR = p.r
+                    drawCircle(Color.White.copy(alpha = 0.22f), radius = puffR, center = Offset(px, driftY))
+                    drawCircle(Color.White.copy(alpha = 0.20f), radius = puffR * 0.78f, center = Offset(px - puffR * 0.7f, driftY + puffR * 0.15f))
+                    drawCircle(Color.White.copy(alpha = 0.18f), radius = puffR * 0.72f, center = Offset(px + puffR * 0.75f, driftY + puffR * 0.2f))
+                }
+                "blossom" -> {
                     drawCircle(
                         color = Color(0xFFF4C6C2).copy(alpha = 0.78f),
                         radius = p.r * 1.15f,
                         center = Offset(px, py)
                     )
                 }
-                WeatherType.CLEAR -> Unit
+                else -> { // sunlit dust motes
+                    val pulse = 0.30f + 0.22f * sin(p.phase)
+                    drawCircle(
+                        color = sunbeamColor.copy(alpha = pulse.coerceIn(0.10f, 0.55f)),
+                        radius = p.r * 0.85f,
+                        center = Offset(px, py)
+                    )
+                }
             }
         }
         if (unusedTick < 0) Unit
