@@ -71,12 +71,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -90,6 +93,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -189,8 +194,7 @@ fun CalendarScreen(
     onRefineDayCutout: (Int) -> Unit,
     onOpenBrushEditor: (YearMonth, Int) -> Unit,
     onMinimizeBgCutout: () -> Unit,
-    onRefreshCalendarWeather: () -> Unit = {},
-    onShuffleCalendarTheme: () -> Unit = {}
+    onRefreshCalendarWeather: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -294,9 +298,7 @@ fun CalendarScreen(
                 seasonBgName = season.bgDrawableName,
                 theme = theme,
                 uiColors = uiColors,
-                monthNum = season.monthNum,
                 weather = state.weatherType,
-                selectedWeather = activeWeatherInfo,
                 stageMode = state.stageMode,
                 selectedDay = state.selectedDay,
                 leadingEmpty = season.leadingEmpty,
@@ -304,8 +306,7 @@ fun CalendarScreen(
                 growthLineup = state.growthLineup(),
                 onCycleWeather = onCycleWeather,
                 onSelectStageMode = onSetStageMode,
-                onStageLongPress = { day -> actionMenuDay = day },
-                onShuffleTheme = onShuffleCalendarTheme
+                onStageLongPress = { day -> actionMenuDay = day }
             )
 
             // Month navigation & Real Weather pill
@@ -1610,9 +1611,7 @@ private fun SeasonalArtwallStage(
     seasonBgName: String,
     theme: CalendarThemeSpec,
     uiColors: CalendarUiColors,
-    monthNum: Int,
     weather: WeatherType,
-    selectedWeather: LocationWeatherInfo?,
     stageMode: StageViewMode,
     selectedDay: Int,
     leadingEmpty: Int,
@@ -1620,8 +1619,7 @@ private fun SeasonalArtwallStage(
     growthLineup: List<Pair<String, OutfitRecord>>,
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
-    onStageLongPress: (Int) -> Unit,
-    onShuffleTheme: () -> Unit
+    onStageLongPress: (Int) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1733,99 +1731,36 @@ private fun SeasonalArtwallStage(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Stage Top Bar
-        val weatherShort = listOfNotNull(
-            selectedWeather?.tempC?.let { "${it}°" },
-            selectedWeather?.locationLabel
-        ).joinToString(" · ")
-        val memoLabel = when (stageMode) {
-            StageViewMode.SINGLE -> {
-                if (heroRecord == null) {
-                    if (weatherShort.isNotEmpty()) "${monthNum}월 ${selectedDay}일 · $weatherShort"
-                    else "${monthNum}월 ${selectedDay}일 · 기록 없음"
-                } else {
-                    val labelDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
-                    if (weatherShort.isNotEmpty()) "${monthNum}월 ${labelDay}일 · $weatherShort"
-                    else "${monthNum}월 ${labelDay}일 · ${heroRecord.timeLabel}"
-                }
-            }
-            StageViewMode.GROUP -> {
-                if (sortedKeys.isEmpty()) "아직 모아볼 기록이 없어요"
-                else "최근 기록 · ${sortedKeys.takeLast(5).size}벌"
-            }
-            StageViewMode.GROWTH -> {
-                if (growthLineup.isEmpty()) "기록이 쌓이면 성장을 비교해요"
-                else "성장 비교 · ${growthLineup.size}벌"
-            }
-        }
-        val stageWeatherIcon = rememberDrawableId(
-            when (selectedWeather?.weatherKey) {
-                "sun" -> "ic_weather_sun"
-                "cloud" -> "ic_weather_cloud"
-                "rain" -> "ic_weather_rain"
-                "snow" -> "ic_weather_snow"
-                else -> null
-            }
-        )
-
-        Row(
+        // Top-right Mode Switcher (Theme-Adaptive Handcrafted Icons Only)
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = uiColors.cardBase.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, uiColors.borderSubtle),
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = uiColors.cardBase.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, uiColors.borderSubtle),
-                modifier = Modifier.widthIn(max = 195.dp)
+            Row(
+                modifier = Modifier.padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (stageWeatherIcon != 0 && stageMode == StageViewMode.SINGLE) {
-                        Image(
-                            painter = painterResource(stageWeatherIcon),
-                            contentDescription = selectedWeather?.weatherLabel,
-                            modifier = Modifier.size(11.dp)
-                        )
-                    }
-                    Text(
-                        text = memoLabel,
-                        fontFamily = uiColors.titleFont,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = uiColors.inkPrimary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = uiColors.cardBase.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, uiColors.borderSubtle)
-            ) {
-                Row(modifier = Modifier.padding(2.dp)) {
-                    StageViewMode.entries.forEach { mode ->
-                        val active = mode == stageMode
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (active) uiColors.accentPrimary else Color.Transparent,
-                            modifier = Modifier.clickable { onSelectStageMode(mode) }
-                        ) {
-                            Text(
-                                text = mode.label,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) Color.White else uiColors.inkSecondary,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                StageViewMode.entries.forEach { mode ->
+                    val active = mode == stageMode
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (active) uiColors.accentPrimary else Color.Transparent,
+                        modifier = Modifier
+                            .size(width = 28.dp, height = 24.dp)
+                            .semantics { contentDescription = mode.label }
+                            .clickable { onSelectStageMode(mode) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            StageModeThemeIcon(
+                                mode = mode,
+                                themeId = theme.id,
+                                tint = if (active) Color.White else uiColors.inkSecondary,
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -1837,7 +1772,7 @@ private fun SeasonalArtwallStage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 10.dp, end = 10.dp, top = 36.dp, bottom = 4.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 20.dp, bottom = 4.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
             when (stageMode) {
@@ -1987,32 +1922,130 @@ private fun SeasonalArtwallStage(
                 }
             }
         }
+    }
+}
 
-        // Sleek single bottom-right Random Theme Pill on stage (zero clutter)
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = uiColors.cardBase.copy(alpha = 0.90f),
-            border = BorderStroke(1.dp, uiColors.borderSubtle),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 8.dp, bottom = 8.dp)
-                .height(24.dp)
-                .widthIn(max = 148.dp)
-                .clickable { onShuffleTheme() }
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 9.dp)
-            ) {
-                Text(
-                    text = "랜덤 · ${theme.name}",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = uiColors.inkPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+@Composable
+private fun StageModeThemeIcon(
+    mode: StageViewMode,
+    themeId: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = when (themeId) {
+            "doodle" -> 2.1.dp.toPx()
+            "sketch", "hanok" -> 1.25.dp.toPx()
+            else -> 1.65.dp.toPx()
+        }
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        if (themeId == "pixel") {
+            val u = w / 12f
+            when (mode) {
+                StageViewMode.SINGLE -> {
+                    // Crisp 8-bit character figure
+                    drawRect(tint, topLeft = Offset(u * 4.5f, u * 1.2f), size = Size(u * 3f, u * 3f))
+                    drawRect(tint, topLeft = Offset(u * 3.5f, u * 4.8f), size = Size(u * 5f, u * 3.6f))
+                    drawRect(tint, topLeft = Offset(u * 4f, u * 8.4f), size = Size(u * 1.6f, u * 2.6f))
+                    drawRect(tint, topLeft = Offset(u * 6.4f, u * 8.4f), size = Size(u * 1.6f, u * 2.6f))
+                }
+                StageViewMode.GROUP -> {
+                    // Trio pixel figures
+                    drawRect(tint, topLeft = Offset(u * 1.2f, u * 3.5f), size = Size(u * 2.2f, u * 2.2f))
+                    drawRect(tint, topLeft = Offset(u * 0.8f, u * 6.2f), size = Size(u * 3.0f, u * 4.6f))
+                    drawRect(tint, topLeft = Offset(u * 4.8f, u * 1.6f), size = Size(u * 2.4f, u * 2.4f))
+                    drawRect(tint, topLeft = Offset(u * 4.3f, u * 4.5f), size = Size(u * 3.4f, u * 6.3f))
+                    drawRect(tint, topLeft = Offset(u * 8.6f, u * 3.5f), size = Size(u * 2.2f, u * 2.2f))
+                    drawRect(tint, topLeft = Offset(u * 8.2f, u * 6.2f), size = Size(u * 3.0f, u * 4.6f))
+                }
+                StageViewMode.GROWTH -> {
+                    // Stepped pixel growth bars + stair dot
+                    drawRect(tint, topLeft = Offset(u * 1.2f, u * 7.8f), size = Size(u * 2.4f, u * 3.2f))
+                    drawRect(tint, topLeft = Offset(u * 4.8f, u * 5.2f), size = Size(u * 2.4f, u * 5.8f))
+                    drawRect(tint, topLeft = Offset(u * 8.4f, u * 2.4f), size = Size(u * 2.4f, u * 8.6f))
+                    drawRect(tint, topLeft = Offset(u * 1.5f, u * 4.6f), size = Size(u * 1.6f, u * 1.6f))
+                    drawRect(tint, topLeft = Offset(u * 5.0f, u * 2.6f), size = Size(u * 1.6f, u * 1.6f))
+                    drawRect(tint, topLeft = Offset(u * 8.8f, u * 0.8f), size = Size(u * 1.6f, u * 1.4f))
+                }
+            }
+            return@Canvas
+        }
+
+        val tiltJitter = if (themeId == "doodle") 0.04f else 0f
+        when (mode) {
+            StageViewMode.SINGLE -> {
+                // Single hero portrait silhouette
+                drawCircle(
+                    color = tint,
+                    radius = w * 0.16f,
+                    center = Offset(w * (0.50f - tiltJitter * 0.5f), h * 0.27f),
+                    style = if (themeId == "sketch" || themeId == "doodle") stroke else androidx.compose.ui.graphics.drawscope.Fill
                 )
+                val body = Path().apply {
+                    moveTo(w * 0.25f, h * 0.88f)
+                    quadraticTo(w * 0.27f, h * 0.52f, w * 0.50f, h * (0.52f - tiltJitter))
+                    quadraticTo(w * 0.73f, h * 0.52f, w * 0.75f, h * 0.88f)
+                }
+                drawPath(body, color = tint, style = stroke)
+                if (themeId == "sketch" || themeId == "hanok") {
+                    drawLine(tint.copy(alpha = 0.7f), Offset(w * 0.16f, h * 0.89f), Offset(w * 0.84f, h * 0.89f), strokeWidth = strokeWidth * 0.8f, cap = StrokeCap.Round)
+                }
+            }
+            StageViewMode.GROUP -> {
+                // 3-person group lineup
+                drawCircle(tint, radius = w * 0.105f, center = Offset(w * 0.22f, h * 0.36f))
+                drawCircle(tint, radius = w * 0.125f, center = Offset(w * 0.50f, h * 0.25f))
+                drawCircle(tint, radius = w * 0.105f, center = Offset(w * 0.78f, h * 0.36f))
+
+                val leftArc = Path().apply {
+                    moveTo(w * 0.08f, h * 0.86f)
+                    quadraticTo(w * 0.11f, h * 0.56f, w * 0.25f, h * 0.58f)
+                }
+                val centerArc = Path().apply {
+                    moveTo(w * 0.31f, h * 0.86f)
+                    quadraticTo(w * 0.35f, h * 0.48f, w * 0.50f, h * 0.48f)
+                    quadraticTo(w * 0.65f, h * 0.48f, w * 0.69f, h * 0.86f)
+                }
+                val rightArc = Path().apply {
+                    moveTo(w * 0.75f, h * 0.58f)
+                    quadraticTo(w * 0.89f, h * 0.56f, w * 0.92f, h * 0.86f)
+                }
+                drawPath(leftArc, color = tint, style = stroke)
+                drawPath(centerArc, color = tint, style = stroke)
+                drawPath(rightArc, color = tint, style = stroke)
+            }
+            StageViewMode.GROWTH -> {
+                // Ascending 3-step height pillars + rising curve
+                drawRoundRect(
+                    color = tint.copy(alpha = 0.58f),
+                    topLeft = Offset(w * 0.12f, h * 0.62f),
+                    size = Size(w * 0.18f, h * 0.26f),
+                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+                    style = stroke
+                )
+                drawRoundRect(
+                    color = tint.copy(alpha = 0.82f),
+                    topLeft = Offset(w * 0.41f, h * 0.42f),
+                    size = Size(w * 0.18f, h * 0.46f),
+                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+                    style = stroke
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.70f, h * 0.22f),
+                    size = Size(w * 0.18f, h * 0.66f),
+                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+                    style = stroke
+                )
+                val riseCurve = Path().apply {
+                    moveTo(w * 0.16f, h * 0.45f)
+                    quadraticTo(w * 0.48f, h * 0.26f, w * 0.84f, h * 0.10f)
+                }
+                drawPath(riseCurve, color = tint, style = stroke)
+                drawCircle(tint, radius = w * 0.06f, center = Offset(w * 0.84f, h * 0.10f))
             }
         }
     }

@@ -132,8 +132,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onRefineDayCutout = viewModel::refineExistingCutout,
                     onOpenBrushEditor = { ym, day -> viewModel.openCutoutBrushEditor(ym, day, fromImportBatch = false) },
                     onMinimizeBgCutout = viewModel::minimizeBgCutoutModal,
-                    onRefreshCalendarWeather = viewModel::refreshCalendarSelectedDayWeather,
-                    onShuffleCalendarTheme = viewModel::shuffleCalendarTheme
+                    onRefreshCalendarWeather = viewModel::refreshCalendarSelectedDayWeather
                 )
                 MainTab.CAMERA -> CameraScreen(
                     state = state,

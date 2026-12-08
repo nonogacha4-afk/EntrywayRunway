@@ -2038,10 +2038,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // IN-APP UPDATER
     // ==========================================
 
-    fun shuffleCalendarTheme() {
-        _uiState.update { it.copy(calendarThemeId = pickRandomThemeId(it.calendarThemeId)) }
-    }
-
     fun setCutoutMode(mode: CutoutMode) {
         _uiState.update { it.copy(cutoutMode = mode) }
     }
