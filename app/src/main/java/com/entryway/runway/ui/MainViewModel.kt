@@ -50,6 +50,7 @@ import com.entryway.runway.media.ManualEraseStroke
 import com.entryway.runway.media.Sam2CutoutSession
 import com.entryway.runway.media.SmartTouchStroke
 import com.entryway.runway.media.SubjectCutoutEngine
+import com.entryway.runway.media.ThemeCutoutStylizer
 import com.entryway.runway.ui.components.resolveDrawableId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,6 +133,9 @@ data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
     val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
     val calendarThemeId: String = "ghibli",
+    val isStageCutoutStylized: Boolean = false,
+    val isStylizingStageCutout: Boolean = false,
+    val styledStageBitmap: Bitmap? = null,
     val weatherType: WeatherType = seasonForYearMonth(clampYearMonth(YearMonth.now())).defaultWeather,
     val selectedDayWeather: LocationWeatherInfo? = null,
     val stageMode: StageViewMode = StageViewMode.SINGLE,
@@ -277,6 +281,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = OutfitRepository(application)
     private val scanner = GalleryScanner(application)
     private val locationWeatherService = LocationWeatherService(application)
+    private val cutoutStylizer = ThemeCutoutStylizer(application)
 
     private val today = LocalDate.now()
     private val shortFmt = DateTimeFormatter.ofPattern("MM.dd")
@@ -311,6 +316,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var failureContinuation: ((BatchFailureResolution) -> Unit)? = null
     private var metadataBackfillRunning = false
     private var calendarWeatherJob: Job? = null
+    private var stylizeJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -357,6 +363,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
 
     fun stepMonth(delta: Int) {
+        stylizeJob?.cancel()
         _uiState.update { st ->
             val nextYm = clampYearMonth(st.activeYearMonth.plusMonths(delta.toLong()))
             if (nextYm == st.activeYearMonth) return@update st
@@ -366,13 +373,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             st.copy(
                 activeYearMonth = nextYm,
                 weatherType = nextSeason.defaultWeather,
-                selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth)
+                selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
+                isStageCutoutStylized = false,
+                isStylizingStageCutout = false,
+                styledStageBitmap = null
             ).withReclassifiedImport()
         }
         refreshCalendarSelectedDayWeather()
     }
 
     fun selectYearMonth(targetYm: YearMonth) {
+        stylizeJob?.cancel()
         _uiState.update { st ->
             val nextYm = clampYearMonth(targetYm)
             val nextSeason = seasonForYearMonth(nextYm)
@@ -381,7 +392,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             st.copy(
                 activeYearMonth = nextYm,
                 weatherType = nextSeason.defaultWeather,
-                selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth)
+                selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
+                isStageCutoutStylized = false,
+                isStylizingStageCutout = false,
+                styledStageBitmap = null
             ).withReclassifiedImport()
         }
         refreshCalendarSelectedDayWeather()
@@ -400,13 +414,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectDay(day: Int) {
+        stylizeJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedDay = day,
-                calendarThemeId = pickRandomThemeId(it.calendarThemeId)
+                calendarThemeId = pickRandomThemeId(it.calendarThemeId),
+                isStageCutoutStylized = false,
+                isStylizingStageCutout = false,
+                styledStageBitmap = null
             )
         }
         refreshCalendarSelectedDayWeather()
+    }
+
+    fun toggleStageCutoutStyle(bgDrawableResId: Int) {
+        val st = _uiState.value
+        if (st.isStageCutoutStylized) {
+            stylizeJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    isStageCutoutStylized = false,
+                    isStylizingStageCutout = false,
+                    styledStageBitmap = null
+                )
+            }
+            return
+        }
+        val records = st.currentRecords
+        val heroRecord = records[st.selectedDay] ?: records.toSortedMap().values.lastOrNull() ?: return
+        val reqDay = st.selectedDay
+        val reqThemeId = st.calendarThemeId
+        val reqPath = heroRecord.cutoutPath ?: heroRecord.originalPath ?: return
+
+        stylizeJob?.cancel()
+        _uiState.update { it.copy(isStylizingStageCutout = true) }
+        stylizeJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                cutoutStylizer.stylize(heroRecord, reqThemeId, bgDrawableResId)
+            }
+            _uiState.update { cur ->
+                val curRec = cur.currentRecords[cur.selectedDay] ?: cur.currentRecords.toSortedMap().values.lastOrNull()
+                val curPath = curRec?.cutoutPath ?: curRec?.originalPath
+                if (cur.selectedDay != reqDay || cur.calendarThemeId != reqThemeId || curPath != reqPath) {
+                    cur
+                } else {
+                    cur.copy(
+                        isStylizingStageCutout = false,
+                        isStageCutoutStylized = result != null,
+                        styledStageBitmap = result
+                    )
+                }
+            }
+        }
     }
 
     fun refreshCalendarSelectedDayWeather() {
@@ -1295,8 +1354,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         prepareAiJob?.cancel()
         smartTouchJob?.cancel()
+        stylizeJob?.cancel()
         sam2Session?.close()
         sam2Session = null
+        cutoutStylizer.close()
         super.onCleared()
     }
 
@@ -1528,6 +1589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openCalendarDate(yearMonth: YearMonth, day: Int) {
         val targetYm = clampYearMonth(yearMonth)
+        stylizeJob?.cancel()
         _uiState.update {
             it.copy(
                 activeTab = MainTab.CALENDAR,
@@ -1535,6 +1597,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 calendarThemeId = pickRandomThemeId(it.calendarThemeId),
                 weatherType = seasonForYearMonth(targetYm).defaultWeather,
                 selectedDay = day,
+                isStageCutoutStylized = false,
+                isStylizingStageCutout = false,
+                styledStageBitmap = null,
                 runwayLookbookInspectItem = null
             )
         }

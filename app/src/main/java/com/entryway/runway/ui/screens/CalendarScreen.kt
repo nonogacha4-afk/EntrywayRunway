@@ -2,6 +2,7 @@ package com.entryway.runway.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -194,7 +195,8 @@ fun CalendarScreen(
     onRefineDayCutout: (Int) -> Unit,
     onOpenBrushEditor: (YearMonth, Int) -> Unit,
     onMinimizeBgCutout: () -> Unit,
-    onRefreshCalendarWeather: () -> Unit = {}
+    onRefreshCalendarWeather: () -> Unit = {},
+    onToggleStageCutoutStyle: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -304,9 +306,13 @@ fun CalendarScreen(
                 leadingEmpty = season.leadingEmpty,
                 records = records,
                 growthLineup = state.growthLineup(),
+                isStageCutoutStylized = state.isStageCutoutStylized,
+                isStylizingStageCutout = state.isStylizingStageCutout,
+                styledStageBitmap = state.styledStageBitmap,
                 onCycleWeather = onCycleWeather,
                 onSelectStageMode = onSetStageMode,
-                onStageLongPress = { day -> actionMenuDay = day }
+                onStageLongPress = { day -> actionMenuDay = day },
+                onToggleStageCutoutStyle = onToggleStageCutoutStyle
             )
 
             // Month navigation & Real Weather pill
@@ -1617,9 +1623,13 @@ private fun SeasonalArtwallStage(
     leadingEmpty: Int,
     records: Map<Int, OutfitRecord>,
     growthLineup: List<Pair<String, OutfitRecord>>,
+    isStageCutoutStylized: Boolean,
+    isStylizingStageCutout: Boolean,
+    styledStageBitmap: Bitmap?,
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
-    onStageLongPress: (Int) -> Unit
+    onStageLongPress: (Int) -> Unit,
+    onToggleStageCutoutStyle: (Int) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1679,6 +1689,7 @@ private fun SeasonalArtwallStage(
             .combinedClickable(
                 onClick = {
                     if (shouldChoreograph) {
+                        onToggleStageCutoutStyle(bgRes)
                         replayNonce++
                     } else {
                         onCycleWeather()
@@ -1795,6 +1806,7 @@ private fun SeasonalArtwallStage(
                                 shadowOffsetXDp = meta.lightDirX * 8f * curScale,
                                 shadowScale = curScale,
                                 extraTiltDeg = stopMotionTilt,
+                                overrideBitmap = if (isStageCutoutStylized) styledStageBitmap else null,
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onStageLongPress(activeDay)
@@ -1921,6 +1933,17 @@ private fun SeasonalArtwallStage(
                     }
                 }
             }
+        }
+
+        if (isStylizingStageCutout) {
+            CircularProgressIndicator(
+                color = uiColors.accentPrimary,
+                strokeWidth = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
+                    .size(18.dp)
+            )
         }
     }
 }

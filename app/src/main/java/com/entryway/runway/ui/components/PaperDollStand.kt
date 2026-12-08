@@ -1,5 +1,6 @@
 package com.entryway.runway.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -12,6 +13,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -29,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +63,7 @@ fun PaperDollStand(
     shadowOffsetXDp: Float = 0f,
     shadowScale: Float = 1f,
     extraTiltDeg: Float = 0f,
+    overrideBitmap: Bitmap? = null,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -184,20 +188,31 @@ fun PaperDollStand(
             )
         }
 
-        OutfitRecordVisual(
-            record = record,
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(bottom = 3.dp)
-                .graphicsLayer {
-                    transformOrigin = TransformOrigin(0.5f, 1.0f)
-                    translationY = totalOffsetYPx
-                    scaleX = landScaleX.value
-                    scaleY = landScaleY.value * breathingScaleY
-                    rotationZ = idleTiltDeg + walkTiltDeg + pokeTiltDeg.value + extraTiltDeg
-                }
-        )
+        val dollModifier = Modifier
+            .fillMaxHeight()
+            .padding(bottom = 3.dp)
+            .graphicsLayer {
+                transformOrigin = TransformOrigin(0.5f, 1.0f)
+                translationY = totalOffsetYPx
+                scaleX = landScaleX.value
+                scaleY = landScaleY.value * breathingScaleY
+                rotationZ = idleTiltDeg + walkTiltDeg + pokeTiltDeg.value + extraTiltDeg
+            }
+
+        if (overrideBitmap != null && !overrideBitmap.isRecycled) {
+            Image(
+                bitmap = overrideBitmap.asImageBitmap(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Fit,
+                modifier = dollModifier
+            )
+        } else {
+            OutfitRecordVisual(
+                record = record,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Fit,
+                modifier = dollModifier
+            )
+        }
     }
 }
