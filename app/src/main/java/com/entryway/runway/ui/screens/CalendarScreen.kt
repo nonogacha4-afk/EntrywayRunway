@@ -1,10 +1,13 @@
 package com.entryway.runway.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -74,6 +78,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -89,6 +94,7 @@ import com.entryway.runway.data.SaveType
 import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
 import com.entryway.runway.media.CutoutMode
+import com.entryway.runway.media.LocationWeatherInfo
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.UpdateUiState
 import com.entryway.runway.ui.components.CutoutScanningOverlay
@@ -147,8 +153,22 @@ fun CalendarScreen(
     onDismissBgCutoutFailure: () -> Unit,
     onRefineDayCutout: (Int) -> Unit,
     onOpenBrushEditor: (YearMonth, Int) -> Unit,
-    onMinimizeBgCutout: () -> Unit
+    onMinimizeBgCutout: () -> Unit,
+    onRefreshCalendarWeather: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onRefreshCalendarWeather()
+    }
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
     val haptic = LocalHapticFeedback.current
     val season = state.currentSeason
     val records = state.currentRecords
@@ -228,10 +248,15 @@ fun CalendarScreen(
                 .padding(horizontal = 14.dp, vertical = 4.dp)
         ) {
             // Top Entryway Artwall Stage
+            val selectedRec = records[state.selectedDay]
+            val activeWeatherInfo = selectedRec?.takeIf { it.weatherKey != null }?.let {
+                LocationWeatherInfo(it.locationLabel, it.weatherKey, it.weatherLabel, it.tempC)
+            } ?: state.selectedDayWeather
             SeasonalArtwallStage(
                 seasonBgName = season.bgDrawableName,
                 monthNum = season.monthNum,
                 weather = state.weatherType,
+                selectedWeather = activeWeatherInfo,
                 stageMode = state.stageMode,
                 selectedDay = state.selectedDay,
                 leadingEmpty = season.leadingEmpty,
@@ -242,17 +267,27 @@ fun CalendarScreen(
                 onStageLongPress = { day -> actionMenuDay = day }
             )
 
-            // Month navigation & Ghibli Weather pill
+            // Month navigation & Ghibli Real Weather pill
             val canStepPrev = season.yearMonth.isAfter(YearMonth.of(2026, 1))
             val canStepNext = season.yearMonth.isBefore(YearMonth.of(2030, 12))
-            val weatherIconRes = rememberDrawableId(
-                when (state.weatherType) {
-                    WeatherType.CLEAR -> "ic_weather_sun"
-                    WeatherType.BLOSSOM -> "ic_weather_sun"
-                    WeatherType.RAIN -> "ic_weather_rain"
-                    WeatherType.SNOW -> "ic_weather_snow"
+            val headerWeatherIconRes = rememberDrawableId(
+                when (activeWeatherInfo?.weatherKey) {
+                    "sun" -> "ic_weather_sun"
+                    "cloud" -> "ic_weather_cloud"
+                    "rain" -> "ic_weather_rain"
+                    "snow" -> "ic_weather_snow"
+                    else -> when (state.weatherType) {
+                        WeatherType.CLEAR, WeatherType.BLOSSOM -> "ic_weather_sun"
+                        WeatherType.RAIN -> "ic_weather_rain"
+                        WeatherType.SNOW -> "ic_weather_snow"
+                    }
                 }
             )
+            val headerWeatherText = if (activeWeatherInfo?.weatherLabel != null && activeWeatherInfo.tempC != null) {
+                "${activeWeatherInfo.weatherLabel} ${activeWeatherInfo.tempC}° · ${records.size}일"
+            } else {
+                "${state.weatherType.label} · ${records.size}일"
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -333,15 +368,15 @@ fun CalendarScreen(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (weatherIconRes != 0) {
+                            if (headerWeatherIconRes != 0) {
                                 Image(
-                                    painter = painterResource(weatherIconRes),
-                                    contentDescription = state.weatherType.label,
+                                    painter = painterResource(headerWeatherIconRes),
+                                    contentDescription = headerWeatherText,
                                     modifier = Modifier.size(12.dp)
                                 )
                             }
                             Text(
-                                text = "${state.weatherType.label} · ${records.size}일",
+                                text = headerWeatherText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = GhibliPalette.InkEspresso,
@@ -1446,14 +1481,34 @@ private fun CalendarDayCell(
             modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 1.dp)
         )
         if (record != null && !isProcessingBgCutout && !isDropTarget) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 3.dp, end = 3.dp)
-                    .size(4.5.dp)
-                    .clip(CircleShape)
-                    .background(GhibliPalette.ForestGreen.copy(alpha = 0.78f))
+            val cellWeatherIcon = rememberDrawableId(
+                when (record.weatherKey) {
+                    "sun" -> "ic_weather_sun"
+                    "cloud" -> "ic_weather_cloud"
+                    "rain" -> "ic_weather_rain"
+                    "snow" -> "ic_weather_snow"
+                    else -> null
+                }
             )
+            if (cellWeatherIcon != 0) {
+                Image(
+                    painter = painterResource(cellWeatherIcon),
+                    contentDescription = record.weatherLabel,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 2.dp, end = 2.dp)
+                        .size(10.dp)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 3.dp, end = 3.dp)
+                        .size(4.5.dp)
+                        .clip(CircleShape)
+                        .background(GhibliPalette.ForestGreen.copy(alpha = 0.78f))
+                )
+            }
         }
 
         if (isProcessingBgCutout) {
@@ -1512,6 +1567,7 @@ private fun SeasonalArtwallStage(
     seasonBgName: String,
     monthNum: Int,
     weather: WeatherType,
+    selectedWeather: LocationWeatherInfo?,
     stageMode: StageViewMode,
     selectedDay: Int,
     leadingEmpty: Int,
@@ -1571,12 +1627,19 @@ private fun SeasonalArtwallStage(
         )
 
         // Stage Top Bar
+        val weatherShort = listOfNotNull(
+            selectedWeather?.tempC?.let { "${it}°" },
+            selectedWeather?.locationLabel
+        ).joinToString(" · ")
         val memoLabel = when (stageMode) {
             StageViewMode.SINGLE -> {
-                if (heroRecord == null) "${monthNum}월 ${selectedDay}일 · 기록 없음"
-                else {
+                if (heroRecord == null) {
+                    if (weatherShort.isNotEmpty()) "${monthNum}월 ${selectedDay}일 · $weatherShort"
+                    else "${monthNum}월 ${selectedDay}일 · 기록 없음"
+                } else {
                     val labelDay = if (records.containsKey(selectedDay)) selectedDay else (fallbackDay ?: selectedDay)
-                    "${monthNum}월 ${labelDay}일 · ${heroRecord.timeLabel}"
+                    if (weatherShort.isNotEmpty()) "${monthNum}월 ${labelDay}일 · $weatherShort"
+                    else "${monthNum}월 ${labelDay}일 · ${heroRecord.timeLabel}"
                 }
             }
             StageViewMode.GROUP -> {
@@ -1588,6 +1651,15 @@ private fun SeasonalArtwallStage(
                 else "성장 비교 · ${growthLineup.size}벌"
             }
         }
+        val stageWeatherIcon = rememberDrawableId(
+            when (selectedWeather?.weatherKey) {
+                "sun" -> "ic_weather_sun"
+                "cloud" -> "ic_weather_cloud"
+                "rain" -> "ic_weather_rain"
+                "snow" -> "ic_weather_snow"
+                else -> null
+            }
+        )
 
         Row(
             modifier = Modifier
@@ -1600,16 +1672,32 @@ private fun SeasonalArtwallStage(
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = GhibliPalette.CardCream.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, GhibliPalette.WoodBorder)
+                border = BorderStroke(1.dp, GhibliPalette.WoodBorder),
+                modifier = Modifier.widthIn(max = 195.dp)
             ) {
-                Text(
-                    text = memoLabel,
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = GhibliPalette.InkEspresso,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (stageWeatherIcon != 0 && stageMode == StageViewMode.SINGLE) {
+                        Image(
+                            painter = painterResource(stageWeatherIcon),
+                            contentDescription = selectedWeather?.weatherLabel,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                    Text(
+                        text = memoLabel,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GhibliPalette.InkEspresso,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Surface(

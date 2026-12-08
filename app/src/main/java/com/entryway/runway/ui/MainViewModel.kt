@@ -41,6 +41,7 @@ import com.entryway.runway.domain.ClassifiedImportResult
 import com.entryway.runway.domain.ImportClassifier
 import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.media.GalleryScanner
+import com.entryway.runway.media.LocationWeatherInfo
 import com.entryway.runway.media.LocationWeatherService
 import com.entryway.runway.media.ManualEraseStroke
 import com.entryway.runway.media.Sam2CutoutSession
@@ -128,6 +129,7 @@ data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
     val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
     val weatherType: WeatherType = seasonForYearMonth(clampYearMonth(YearMonth.now())).defaultWeather,
+    val selectedDayWeather: LocationWeatherInfo? = null,
     val stageMode: StageViewMode = StageViewMode.SINGLE,
     val selectedDay: Int = LocalDate.now().dayOfMonth,
     val recordsByMonth: Map<String, Map<Int, OutfitRecord>> = emptyMap(),
@@ -299,6 +301,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var sam2Session: Sam2CutoutSession? = null
     private var failureContinuation: ((BatchFailureResolution) -> Unit)? = null
     private var metadataBackfillRunning = false
+    private var calendarWeatherJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -306,6 +309,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { s ->
                 s.copy(recordsByMonth = loaded).withReclassifiedImport()
             }
+            refreshCalendarSelectedDayWeather()
+            enrichMissingRunwayMetadata()
             checkForAppUpdate(silent = true)
         }
     }
@@ -320,6 +325,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runwayJob?.cancel()
         if (tab == MainTab.RUNWAY) {
             enrichMissingRunwayMetadata()
+        } else if (tab == MainTab.CALENDAR) {
+            refreshCalendarSelectedDayWeather()
         }
     }
 
@@ -353,6 +360,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth)
             ).withReclassifiedImport()
         }
+        refreshCalendarSelectedDayWeather()
     }
 
     fun selectYearMonth(targetYm: YearMonth) {
@@ -367,6 +375,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth)
             ).withReclassifiedImport()
         }
+        refreshCalendarSelectedDayWeather()
     }
 
     fun cycleWeather() {
@@ -383,6 +392,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectDay(day: Int) {
         _uiState.update { it.copy(selectedDay = day) }
+        refreshCalendarSelectedDayWeather()
+    }
+
+    fun refreshCalendarSelectedDayWeather() {
+        calendarWeatherJob?.cancel()
+        val st = _uiState.value
+        val ym = st.activeYearMonth
+        val day = st.selectedDay
+        val date = runCatching { ym.atDay(day) }.getOrNull() ?: return
+        val existing = st.currentRecords[day]
+
+        if (existing?.weatherKey != null && existing.tempC != null) {
+            _uiState.update { cur ->
+                cur.copy(
+                    selectedDayWeather = LocationWeatherInfo(
+                        locationLabel = existing.locationLabel,
+                        weatherKey = existing.weatherKey,
+                        weatherLabel = existing.weatherLabel,
+                        tempC = existing.tempC
+                    ),
+                    weatherType = weatherTypeFor(existing.weatherKey, ym.monthValue)
+                )
+            }
+            return
+        }
+
+        calendarWeatherJob = viewModelScope.launch {
+            val info = locationWeatherService.resolveForDate(date, null)
+            _uiState.update { cur ->
+                if (cur.activeYearMonth != ym || cur.selectedDay != day) cur
+                else cur.copy(
+                    selectedDayWeather = info,
+                    weatherType = if (info.weatherKey != null) weatherTypeFor(info.weatherKey, ym.monthValue) else cur.weatherType
+                )
+            }
+            if (existing != null && (info.weatherKey != null || info.locationLabel != null)) {
+                applyMetadataUpdate(ym.toString(), day, info)
+            }
+        }
+    }
+
+    private fun weatherTypeFor(weatherKey: String?, monthValue: Int): WeatherType = when (weatherKey) {
+        "rain" -> WeatherType.RAIN
+        "snow" -> WeatherType.SNOW
+        else -> if (monthValue in 3..5) WeatherType.BLOSSOM else WeatherType.CLEAR
     }
 
     fun requestDeleteDay(day: Int) {
@@ -1470,6 +1524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         runwayJob?.cancel()
+        refreshCalendarSelectedDayWeather()
     }
 
     fun toggleRunwayBeforeAfterMonochrome() {
