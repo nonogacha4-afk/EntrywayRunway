@@ -1,11 +1,11 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Auto-indexed Line Map (`v1.2.0`, `versionCode = 20`). Refresh after edits with:
+> Auto-indexed Line Map (`v1.2.1`, `versionCode = 21`). Refresh after edits with:
 > `powershell -ExecutionPolicy Bypass -File scripts/update-map.ps1`
 
 ## Build, Scripts & Resources
 - `gradle/libs.versions.toml` — Version catalog (AGP, Kotlin, Compose BOM, CameraX, ONNX Runtime, ML Kit, MediaPipe, Coil)
-- `app/build.gradle.kts` — App config & dependencies (`v1.2.0` / `versionCode 20`)
+- `app/build.gradle.kts` — App config & dependencies (`v1.2.1` / `versionCode 21`)
 - `app/src/main/AndroidManifest.xml` — `largeHeap`, ML Kit metadata, FileProvider
 - `scripts/update-map.ps1` — Automatic Kotlin symbol & line-number indexer
 - `app/src/main/res/drawable-nodpi/` — Google Flow art assets (`ic_launcher_foreground.png`, `ic_cutout_scissors.png`, `ic_settings_gear.png`)
@@ -32,7 +32,7 @@
 - `app/src/main/java/com/entryway/runway/ui/screens/CalendarScreen.kt` (1750 L) - CalendarScreen(L104)
 - `app/src/main/java/com/entryway/runway/ui/screens/CameraScreen.kt` (602 L) - CameraScreen(L87), triggerCapture(L117)
 - `app/src/main/java/com/entryway/runway/ui/screens/ImportScreen.kt` (886 L) - ImportScreen(L71)
-- `app/src/main/java/com/entryway/runway/ui/screens/RunwayScreen.kt` (1766 L) - RunwayScreen(L141)
+- `app/src/main/java/com/entryway/runway/ui/screens/RunwayScreen.kt` (1955 L) - RunwayScreen(L141)
 
 ## Unit Tests
 - `app/src/test/java/com/entryway/runway/ImportClassifierTest.kt` (103 L) - ImportClassifierTest(L11), timeWindow_usesHalfOpenInterval_excludes0759And1100(L24), classify_filtersByDateRangeAndSeparatesConflictsAndUndated(L34), classifySelected_keepsAllDatesAndTimesWithoutFilteringAndDetectsCrossMonthConflicts(L75)

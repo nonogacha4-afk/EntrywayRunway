@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -92,7 +93,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.entryway.runway.data.BackdropVisual
@@ -198,7 +198,7 @@ fun RunwayScreen(
             .background(AppColors.BgPaper)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Header: Strictly 2 Modes (성장 기록 | 룩북 보드)
+            // ZONE 1: Compact Header (2 Main Tabs)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -207,7 +207,14 @@ fun RunwayScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("런웨이", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AppColors.InkPrimary)
+                Text(
+                    text = "런웨이",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.InkPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = AppColors.MutedSurface,
@@ -229,6 +236,8 @@ fun RunwayScreen(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (active) Color.White else AppColors.InkSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
                             }
@@ -238,14 +247,76 @@ fun RunwayScreen(
             }
             HorizontalDivider(color = AppColors.BorderHairline)
 
-            // Main Stage
+            // ZONE 1B: Slim Sub-Tab Bar (Only for Growth mode, OUTSIDE the photo canvas)
+            if (state.runwayMode == RunwayMode.GROWTH && allLooks.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .background(AppColors.BgPaper)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GrowthCompareMode.entries.forEach { m ->
+                        val active = growthCompareMode == m
+                        val iconId = rememberDrawableId(
+                            when (m) {
+                                GrowthCompareMode.CURTAIN -> "ic_runway_curtain"
+                                GrowthCompareMode.RULER -> "ic_runway_ruler"
+                                GrowthCompareMode.TIMELAPSE -> "ic_weather_sun"
+                            }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable { growthCompareMode = m },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (iconId != 0 && m != GrowthCompareMode.TIMELAPSE) {
+                                    Image(
+                                        painter = painterResource(iconId),
+                                        contentDescription = null,
+                                        colorFilter = if (active) ColorFilter.tint(AppColors.Terracotta) else ColorFilter.tint(AppColors.InkSecondary),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                                Text(
+                                    text = m.label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) AppColors.InkPrimary else AppColors.InkSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            if (active) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth(0.55f)
+                                        .height(2.dp)
+                                        .background(AppColors.Terracotta, RoundedCornerShape(999.dp))
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = AppColors.BorderHairline)
+            }
+
+            // ZONE 2: Unobstructed Pure Stage
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, AppColors.BorderHairline, RoundedCornerShape(16.dp))
             ) {
                 when (state.runwayMode) {
                     RunwayMode.GROWTH -> {
@@ -270,6 +341,8 @@ fun RunwayScreen(
                                     text = "등원룩이 저장되면 성장 기록 무대에 등장해요",
                                     fontSize = 11.5.sp,
                                     color = AppColors.InkSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                                 )
                             }
@@ -278,14 +351,14 @@ fun RunwayScreen(
                                 GrowthCompareMode.CURTAIN -> {
                                     if (allLooks.size < 2) {
                                         Box(
-                                            modifier = Modifier.fillMaxSize().padding(bottom = 58.dp),
+                                            modifier = Modifier.fillMaxSize().padding(bottom = 16.dp),
                                             contentAlignment = Alignment.BottomCenter
                                         ) {
                                             val sole = allLooks.first()
                                             PaperDollStand(
                                                 record = sole.record,
                                                 landingKey = "${sole.yearMonth}_${sole.record.day}",
-                                                modifier = Modifier.fillMaxHeight(0.75f)
+                                                modifier = Modifier.fillMaxHeight(0.82f)
                                             )
                                         }
                                     } else {
@@ -293,9 +366,7 @@ fun RunwayScreen(
                                             looks = allLooks,
                                             monochromeBefore = state.runwayBeforeAfterMonochrome,
                                             onJumpToCalendarDate = onJumpToCalendarDate,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(top = 46.dp, bottom = 54.dp)
+                                            modifier = Modifier.fillMaxSize()
                                         )
                                     }
                                 }
@@ -309,65 +380,15 @@ fun RunwayScreen(
                                         onJumpToCalendarDate = onJumpToCalendarDate,
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(start = 10.dp, end = 10.dp, top = 48.dp, bottom = 56.dp)
+                                            .padding(horizontal = 8.dp, vertical = 10.dp)
                                     )
                                 }
                                 GrowthCompareMode.TIMELAPSE -> {
                                     GrowthFilmTimelapseStage(
                                         looks = allLooks,
                                         onJumpToCalendarDate = onJumpToCalendarDate,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(top = 48.dp, bottom = 56.dp)
+                                        modifier = Modifier.fillMaxSize()
                                     )
-                                }
-                            }
-
-                            // Growth Mode Selector Pill (3 high-craft views with custom editorial icons)
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color.White.copy(alpha = 0.94f),
-                                border = BorderStroke(1.dp, AppColors.BorderHairline),
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 10.dp)
-                            ) {
-                                Row(modifier = Modifier.padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    GrowthCompareMode.entries.forEach { m ->
-                                        val active = growthCompareMode == m
-                                        val iconName = when (m) {
-                                            GrowthCompareMode.CURTAIN -> "ic_runway_curtain"
-                                            GrowthCompareMode.RULER -> "ic_runway_ruler"
-                                            GrowthCompareMode.TIMELAPSE -> "ic_weather_sun"
-                                        }
-                                        val iconId = rememberDrawableId(iconName)
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (active) AppColors.InkPrimary else Color.Transparent,
-                                            modifier = Modifier.clickable { growthCompareMode = m }
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                if (iconId != 0 && m != GrowthCompareMode.TIMELAPSE) {
-                                                    Image(
-                                                        painter = painterResource(iconId),
-                                                        contentDescription = null,
-                                                        colorFilter = if (active) ColorFilter.tint(Color.White) else null,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                }
-                                                Text(
-                                                    text = m.label,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (active) Color.White else AppColors.InkSecondary
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -385,82 +406,106 @@ fun RunwayScreen(
                         )
                     }
                 }
+            }
 
-                // Bottom Floating Dock inside Stage
-                val canSave = showItems.isNotEmpty() || (state.runwayMode == RunwayMode.GROWTH && allLooks.isNotEmpty())
-                val saveIconId = rememberDrawableId("ic_runway_save")
+            // ZONE 3: Sleek Archival Footer Toolbar (Uniform height, outside photo stage)
+            HorizontalDivider(color = AppColors.BorderHairline)
+            val canSave = showItems.isNotEmpty() || (state.runwayMode == RunwayMode.GROWTH && allLooks.isNotEmpty())
+            val saveIconId = rememberDrawableId("ic_runway_save")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .background(AppColors.BgPaper)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color.White.copy(alpha = 0.94f),
-                            border = BorderStroke(1.dp, AppColors.BorderHairline),
-                            modifier = Modifier.clickable {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = AppColors.CardBg,
+                        border = BorderStroke(1.dp, AppColors.BorderHairline),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .widthIn(max = 148.dp)
+                            .clickable {
                                 activeSheet = if (activeSheet == RunwaySheet.EDITION_BACKDROP) RunwaySheet.NONE else RunwaySheet.EDITION_BACKDROP
                             }
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
                         ) {
                             Text(
                                 text = "${activeEdition.name} · ${if (state.runwayAutoRotateBackdrop) "5종" else selectedBackdrop.label}",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = AppColors.InkPrimary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color.White.copy(alpha = 0.94f),
-                            border = BorderStroke(1.dp, AppColors.BorderHairline),
-                            modifier = Modifier.clickable {
-                                activeSheet = if (activeSheet == RunwaySheet.DIRECTION) RunwaySheet.NONE else RunwaySheet.DIRECTION
-                            }
-                        ) {
-                            Text(
-                                text = "연출",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AppColors.InkPrimary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (canSave) AppColors.Terracotta else Color(0xFFD5CFC6),
-                        modifier = Modifier.clickable(enabled = canSave) { onSavePoster() }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (saveIconId != 0) {
-                                Image(
-                                    painter = painterResource(saveIconId),
-                                    contentDescription = null,
-                                    colorFilter = ColorFilter.tint(Color.White),
-                                    modifier = Modifier.size(13.dp)
-                                )
+                        color = AppColors.CardBg,
+                        border = BorderStroke(1.dp, AppColors.BorderHairline),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clickable {
+                                activeSheet = if (activeSheet == RunwaySheet.DIRECTION) RunwaySheet.NONE else RunwaySheet.DIRECTION
                             }
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
                             Text(
-                                text = "화보 저장",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                text = "연출",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AppColors.InkPrimary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (canSave) AppColors.Terracotta else Color(0xFFD5CFC6),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clickable(enabled = canSave) { onSavePoster() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (saveIconId != 0) {
+                            Image(
+                                painter = painterResource(saveIconId),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(Color.White),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        Text(
+                            text = "화보 저장",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -474,7 +519,7 @@ fun RunwayScreen(
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 14.dp, vertical = 68.dp)
+                    .padding(horizontal = 14.dp, vertical = 62.dp)
                     .fillMaxWidth()
             ) {
                 Text(
@@ -542,7 +587,7 @@ fun RunwayScreen(
             )
         }
 
-        // Lookbook Card Full-Screen Editorial Magazine Cover Inspect Modal
+        // Lookbook Full-Screen Magazine Cover Modal
         state.runwayLookbookInspectItem?.let { inspected ->
             Box(
                 modifier = Modifier
@@ -560,7 +605,7 @@ fun RunwayScreen(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
-                        ) { /* consume click */ },
+                        ) { /* consume tap */ },
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
@@ -594,17 +639,19 @@ fun RunwayScreen(
                             color = Color.White,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(42.dp)
                                 .clickable {
                                     onJumpToCalendarDate(inspected.yearMonth, inspected.record.day)
                                 }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = "${inspected.yearMonth.monthValue}월 ${inspected.record.day}일 달력 보기",
+                                    text = "${inspected.yearMonth.monthValue}월 ${inspected.record.day}일 달력",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = AppColors.InkPrimary
+                                    color = AppColors.InkPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -614,7 +661,7 @@ fun RunwayScreen(
                             color = AppColors.Terracotta,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(42.dp)
                                 .clickable { onSaveLookCoverPoster(inspected) }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -622,7 +669,9 @@ fun RunwayScreen(
                                     text = "이 화보 저장",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -632,12 +681,19 @@ fun RunwayScreen(
                             color = Color.White.copy(alpha = 0.22f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
                             modifier = Modifier
-                                .width(64.dp)
-                                .height(44.dp)
+                                .width(62.dp)
+                                .height(42.dp)
                                 .clickable { onDismissLookbookInspect() }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text("닫기", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(
+                                    text = "닫기",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -648,10 +704,12 @@ fun RunwayScreen(
 }
 
 @Composable
-private fun WeatherMetaBadge(
-    record: OutfitRecord,
+private fun CompactCurtainCard(
+    tag: String,
     dateText: String,
-    highlight: Boolean = false,
+    record: OutfitRecord,
+    selected: Boolean,
+    accent: Boolean,
     onClick: () -> Unit
 ) {
     val weatherIconRes = rememberDrawableId(
@@ -663,57 +721,64 @@ private fun WeatherMetaBadge(
             else -> null
         }
     )
-    val locIconRes = rememberDrawableId("ic_runway_location")
+    val metaLine = listOfNotNull(
+        record.tempC?.let { "${it}°" },
+        record.locationLabel
+    ).joinToString(" · ")
 
     Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (highlight) AppColors.Terracotta.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.92f),
-        border = if (highlight) null else BorderStroke(1.dp, AppColors.BorderHairline),
-        modifier = Modifier.clickable { onClick() }
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            accent -> AppColors.Terracotta.copy(alpha = 0.92f)
+            selected -> Color.White
+            else -> Color.White.copy(alpha = 0.90f)
+        },
+        border = when {
+            accent -> null
+            selected -> BorderStroke(1.5.dp, AppColors.Terracotta)
+            else -> BorderStroke(1.dp, AppColors.BorderHairline)
+        },
+        modifier = Modifier
+            .widthIn(min = 96.dp, max = 148.dp)
+            .clickable { onClick() }
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Text(
-                text = dateText,
+                text = "$tag · $dateText",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (highlight) Color.White else AppColors.InkPrimary
+                color = if (accent) Color.White else AppColors.InkPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
-            if (weatherIconRes != 0) {
-                Image(
-                    painter = painterResource(weatherIconRes),
-                    contentDescription = record.weatherLabel,
-                    colorFilter = if (highlight) ColorFilter.tint(Color.White) else null,
-                    modifier = Modifier.size(11.dp)
-                )
-            }
-            if (record.tempC != null) {
-                Text(
-                    text = "${record.tempC}°",
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (highlight) Color.White.copy(alpha = 0.94f) else AppColors.InkSecondary
-                )
-            }
-            if (!record.locationLabel.isNullOrBlank()) {
-                if (locIconRes != 0) {
-                    Image(
-                        painter = painterResource(locIconRes),
-                        contentDescription = null,
-                        colorFilter = if (highlight) ColorFilter.tint(Color.White) else null,
-                        modifier = Modifier.size(10.dp)
-                    )
+            if (metaLine.isNotEmpty() || weatherIconRes != 0) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (weatherIconRes != 0) {
+                        Image(
+                            painter = painterResource(weatherIconRes),
+                            contentDescription = record.weatherLabel,
+                            colorFilter = if (accent) ColorFilter.tint(Color.White) else null,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                    if (metaLine.isNotEmpty()) {
+                        Text(
+                            text = metaLine,
+                            fontSize = 9.sp,
+                            color = if (accent) Color.White.copy(alpha = 0.92f) else AppColors.InkSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Text(
-                    text = record.locationLabel,
-                    fontSize = 9.5.sp,
-                    color = if (highlight) Color.White.copy(alpha = 0.90f) else AppColors.InkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
@@ -746,7 +811,6 @@ private fun BeforeAfterCurtainStage(
     val bwMatrix = remember { ColorMatrix().apply { setToSaturation(0f) } }
     val bwFilter = remember { ColorFilter.colorMatrix(bwMatrix) }
 
-    // Pre-decode both cutouts for smooth zero-flicker drag & B&W filter rendering
     val beforeBmp by produceState<ImageBitmap?>(initialValue = null, firstLook) {
         value = withContext(Dispatchers.IO) { decodeLookBitmap(firstLook.record) }
     }
@@ -775,259 +839,262 @@ private fun BeforeAfterCurtainStage(
     val d2 = runCatching { latestLook.yearMonth.atDay(latestLook.record.day) }.getOrNull()
     val elapsedDays = if (d1 != null && d2 != null) abs(ChronoUnit.DAYS.between(d1, d2)) else 0L
 
-    Column(modifier = modifier) {
-        // Editorial Elapsed Days Counter + Auto Scan Control
-        Row(
+    BoxWithConstraints(
+        modifier = modifier.pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragStart = { autoScan = false },
+                onHorizontalDrag = { _, dragAmount ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val next = (splitFrac + dragAmount / w).coerceIn(0.08f, 0.92f)
+                    val side = if (next >= 0.5f) 1 else -1
+                    if (lastHalfSide != 0 && side != lastHalfSide) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    lastHalfSide = side
+                    splitFrac = next
+                }
+            )
+        }
+    ) {
+        val totalW = maxWidth
+        val splitXPx = with(density) { (totalW * splitFrac).toPx() }
+
+        // Right / NOW Vivid Color Layer
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .padding(start = 18.dp, end = 18.dp, top = 42.dp, bottom = 54.dp),
+            contentAlignment = Alignment.BottomCenter
         ) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color(0xFF1F1915).copy(alpha = 0.72f)
+            if (afterBmp != null) {
+                Image(
+                    bitmap = afterBmp!!,
+                    contentDescription = "현재 코디",
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomCenter,
+                    modifier = Modifier.fillMaxHeight(0.92f)
+                )
+            } else {
+                OutfitRecordVisual(
+                    record = latestLook.record,
+                    contentDescription = "현재 코디",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxHeight(0.92f)
+                )
+            }
+        }
+
+        // Left / BEFORE Monochrome Film -> Vivid Color Reveal Layer
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    clipRect(left = 0f, top = 0f, right = size.width * splitFrac, bottom = size.height) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+                .padding(start = 18.dp, end = 18.dp, top = 42.dp, bottom = 54.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            if (beforeBmp != null) {
+                Image(
+                    bitmap = beforeBmp!!,
+                    contentDescription = "이전 코디",
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomCenter,
+                    colorFilter = if (monochromeBefore) bwFilter else null,
+                    modifier = Modifier.fillMaxHeight(0.92f)
+                )
+            } else {
+                OutfitRecordVisual(
+                    record = firstLook.record,
+                    contentDescription = "이전 코디",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxHeight(0.92f)
+                )
+            }
+        }
+
+        // Vertical Curtain Divider Line + Handle
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(splitXPx.roundToInt(), 0) }
+                .width(1.5.dp)
+                .fillMaxHeight()
+                .background(Color.White.copy(alpha = 0.90f))
+        )
+        Surface(
+            shape = CircleShape,
+            color = Color.White,
+            shadowElevation = 4.dp,
+            border = BorderStroke(1.5.dp, AppColors.Terracotta),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset { IntOffset((splitXPx - with(density) { 16.dp.toPx() }).roundToInt(), 0) }
+                .size(32.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (curtainIconId != 0) {
+                    Image(
+                        painter = painterResource(curtainIconId),
+                        contentDescription = "좌우 비교",
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        // Single Compact Top Capsule: +N DAYS | 자동
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xFF1F1915).copy(alpha = 0.72f),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 10.dp)
+                .height(28.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (elapsedDays > 0) "+${elapsedDays} DAYS · 성장 기록" else "같은 날 비교",
+                    text = if (elapsedDays > 0) "+${elapsedDays} DAYS" else "SAME DAY",
                     fontFamily = FontFamily.Serif,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
                     color = Color(0xFFFFFBF4),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    maxLines = 1,
+                    softWrap = false
                 )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (autoScan) AppColors.Terracotta else Color.White.copy(alpha = 0.90f),
-                border = if (autoScan) null else BorderStroke(1.dp, AppColors.BorderHairline),
-                modifier = Modifier.clickable { autoScan = !autoScan }
-            ) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(10.dp)
+                        .background(Color.White.copy(alpha = 0.35f))
+                )
                 Text(
-                    text = if (autoScan) "자동 스캔 중" else "자동 스캔",
+                    text = if (autoScan) "자동 중" else "자동 스캔",
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (autoScan) Color.White else AppColors.InkPrimary,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (autoScan) Color(0xFFFFB299) else Color.White.copy(alpha = 0.90f),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clickable { autoScan = !autoScan }
                 )
             }
         }
 
-        // Curtain Compare Canvas
-        BoxWithConstraints(
+        // Clean Bottom Corner Cards (Tap to pick date or jump to Calendar)
+        Row(
             modifier = Modifier
-                .weight(1f)
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { autoScan = false },
-                        onHorizontalDrag = { _, dragAmount ->
-                            val w = size.width.toFloat().coerceAtLeast(1f)
-                            val next = (splitFrac + dragAmount / w).coerceIn(0.08f, 0.92f)
-                            val side = if (next >= 0.5f) 1 else -1
-                            if (lastHalfSide != 0 && side != lastHalfSide) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            lastHalfSide = side
-                            splitFrac = next
-                        }
-                    )
-                }
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
         ) {
-            val totalW = maxWidth
-            val splitXPx = with(density) { (totalW * splitFrac).toPx() }
-
-            // Right / NOW Vivid Color Layer
-            Box(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                if (afterBmp != null) {
-                    Image(
-                        bitmap = afterBmp!!,
-                        contentDescription = "현재 코디",
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.BottomCenter,
-                        modifier = Modifier.fillMaxHeight(0.86f)
-                    )
-                } else {
-                    OutfitRecordVisual(
-                        record = latestLook.record,
-                        contentDescription = "현재 코디",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxHeight(0.86f)
-                    )
+            CompactCurtainCard(
+                tag = "BEFORE",
+                dateText = "${firstLook.yearMonth.monthValue}.${"%02d".format(firstLook.record.day)}",
+                record = firstLook.record,
+                selected = pickingTarget == CurtainPickTarget.BEFORE,
+                accent = false,
+                onClick = {
+                    pickingTarget = if (pickingTarget == CurtainPickTarget.BEFORE) CurtainPickTarget.NONE else CurtainPickTarget.BEFORE
                 }
-            }
-
-            // Left / BEFORE Monochrome Film -> Vivid Color Reveal Layer
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        clipRect(left = 0f, top = 0f, right = size.width * splitFrac, bottom = size.height) {
-                            this@drawWithContent.drawContent()
-                        }
-                    }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                if (beforeBmp != null) {
-                    Image(
-                        bitmap = beforeBmp!!,
-                        contentDescription = "이전 코디",
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.BottomCenter,
-                        colorFilter = if (monochromeBefore) bwFilter else null,
-                        modifier = Modifier.fillMaxHeight(0.86f)
-                    )
-                } else {
-                    OutfitRecordVisual(
-                        record = firstLook.record,
-                        contentDescription = "이전 코디",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxHeight(0.86f)
-                    )
-                }
-            }
-
-            // Vertical Curtain Line + Custom Editorial Icon Handle
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(splitXPx.roundToInt(), 0) }
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(Color.White.copy(alpha = 0.94f))
             )
+            CompactCurtainCard(
+                tag = "NOW",
+                dateText = "${latestLook.yearMonth.monthValue}.${"%02d".format(latestLook.record.day)}",
+                record = latestLook.record,
+                selected = pickingTarget == CurtainPickTarget.NOW,
+                accent = true,
+                onClick = {
+                    pickingTarget = if (pickingTarget == CurtainPickTarget.NOW) CurtainPickTarget.NONE else CurtainPickTarget.NOW
+                }
+            )
+        }
+
+        // Inline Date Picker Strip with Direct Calendar Jump
+        androidx.compose.animation.AnimatedVisibility(
+            visible = pickingTarget != CurtainPickTarget.NONE,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            val pickedItem = if (pickingTarget == CurtainPickTarget.BEFORE) firstLook else latestLook
             Surface(
-                shape = CircleShape,
-                color = Color.White,
-                shadowElevation = 4.dp,
-                border = BorderStroke(1.5.dp, AppColors.Terracotta),
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset { IntOffset((splitXPx - with(density) { 17.dp.toPx() }).roundToInt(), 0) }
-                    .size(34.dp)
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White.copy(alpha = 0.97f),
+                border = BorderStroke(1.dp, AppColors.BorderHairline),
+                shadowElevation = 6.dp
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (curtainIconId != 0) {
-                        Image(
-                            painter = painterResource(curtainIconId),
-                            contentDescription = "좌우 비교",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            // Left & Right Date + Weather Badges (tap to pick compare date, or jump to calendar)
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.Start) {
-                    WeatherMetaBadge(
-                        record = firstLook.record,
-                        dateText = "BEFORE · ${firstLook.yearMonth.monthValue}.${"%02d".format(firstLook.record.day)}",
-                        highlight = pickingTarget == CurtainPickTarget.BEFORE,
-                        onClick = {
-                            pickingTarget = if (pickingTarget == CurtainPickTarget.BEFORE) CurtainPickTarget.NONE else CurtainPickTarget.BEFORE
-                        }
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF1F1915).copy(alpha = 0.65f),
-                        modifier = Modifier.clickable { onJumpToCalendarDate(firstLook.yearMonth, firstLook.record.day) }
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "달력 보기",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            text = if (pickingTarget == CurtainPickTarget.BEFORE) "과거 날짜 변경" else "현재 날짜 변경",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.InkPrimary,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
-                    WeatherMetaBadge(
-                        record = latestLook.record,
-                        dateText = "NOW · ${latestLook.yearMonth.monthValue}.${"%02d".format(latestLook.record.day)}",
-                        highlight = true,
-                        onClick = {
-                            pickingTarget = if (pickingTarget == CurtainPickTarget.NOW) CurtainPickTarget.NONE else CurtainPickTarget.NOW
-                        }
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF1F1915).copy(alpha = 0.65f),
-                        modifier = Modifier.clickable { onJumpToCalendarDate(latestLook.yearMonth, latestLook.record.day) }
-                    ) {
-                        Text(
-                            text = "달력 보기",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            // Inline Date Picker Strip when user taps BEFORE or NOW badge
-            androidx.compose.animation.AnimatedVisibility(
-                visible = pickingTarget != CurtainPickTarget.NONE,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150)),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.White.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, AppColors.BorderHairline),
-                    shadowElevation = 4.dp
-                ) {
-                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = if (pickingTarget == CurtainPickTarget.BEFORE) "비교할 과거 날짜 선택" else "비교할 최근 날짜 선택",
+                                text = "${pickedItem.yearMonth.monthValue}.${pickedItem.record.day} 달력 보기",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = AppColors.InkPrimary
+                                color = AppColors.Terracotta,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.clickable {
+                                    pickingTarget = CurtainPickTarget.NONE
+                                    onJumpToCalendarDate(pickedItem.yearMonth, pickedItem.record.day)
+                                }
                             )
                             Text(
                                 text = "닫기",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AppColors.Terracotta,
+                                color = AppColors.InkSecondary,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.clickable { pickingTarget = CurtainPickTarget.NONE }
                             )
                         }
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            rowItemsIndexed(looks) { idx, item ->
-                                val selected = if (pickingTarget == CurtainPickTarget.BEFORE) idx == safeBefore else idx == safeAfter
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (selected) AppColors.Terracotta else AppColors.MutedSurface,
-                                    modifier = Modifier.clickable {
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        rowItemsIndexed(looks) { idx, item ->
+                            val selected = if (pickingTarget == CurtainPickTarget.BEFORE) idx == safeBefore else idx == safeAfter
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) AppColors.Terracotta else AppColors.MutedSurface,
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .clickable {
                                         if (pickingTarget == CurtainPickTarget.BEFORE) beforeIdx = idx else afterIdx = idx
                                         pickingTarget = CurtainPickTarget.NONE
                                     }
-                                ) {
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
                                     Text(
                                         text = "${item.yearMonth.year % 100}.${item.yearMonth.monthValue}.${item.record.day}",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (selected) Color.White else AppColors.InkPrimary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -1051,7 +1118,6 @@ private fun GrowthHeightRulerStage(
         drawProgress.animateTo(1f, tween(950, easing = FastOutSlowInEasing))
     }
 
-    // Measure actual cutout top-of-head normalized ratio (0 = top, 1 = feet) from alpha channel
     val headTopFracs by produceState<List<Float>>(
         initialValue = List(looks.size) { 0.14f },
         looks
@@ -1061,12 +1127,65 @@ private fun GrowthHeightRulerStage(
         }
     }
 
+    val latestLook = looks.lastOrNull()
+    val wIconId = rememberDrawableId(
+        when (latestLook?.record?.weatherKey) {
+            "sun" -> "ic_weather_sun"
+            "rain" -> "ic_weather_rain"
+            "snow" -> "ic_weather_snow"
+            "cloud" -> "ic_weather_cloud"
+            else -> null
+        }
+    )
+
     Box(modifier = modifier) {
-        // Architectural Pencil Height Ruler + Real Measured Growth Curve
+        // Quiet top-left weather & location summary
+        if (latestLook != null) {
+            val summary = listOfNotNull(
+                latestLook.record.tempC?.let { "${it}°" },
+                latestLook.record.locationLabel
+            ).joinToString(" · ")
+            if (summary.isNotEmpty() || wIconId != 0) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.White.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, AppColors.BorderHairline),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .height(24.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (wIconId != 0) {
+                            Image(
+                                painter = painterResource(wIconId),
+                                contentDescription = null,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                        if (summary.isNotEmpty()) {
+                            Text(
+                                text = summary,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AppColors.InkPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Architectural Pencil Height Ruler + Real Measured Head Curve
         Canvas(modifier = Modifier.fillMaxSize()) {
             val p = drawProgress.value
-            val axisX = size.width - 24.dp.toPx()
-            val bottomY = size.height - 30.dp.toPx()
+            val axisX = size.width - 20.dp.toPx()
+            val bottomY = size.height - 28.dp.toPx()
             val topY = 14.dp.toPx()
             val currentTop = bottomY - (bottomY - topY) * p
 
@@ -1082,7 +1201,7 @@ private fun GrowthHeightRulerStage(
                 if (frac > p) break
                 val y = bottomY - (bottomY - topY) * frac
                 val major = i % 2 == 0
-                val tickW = if (major) 13.dp.toPx() else 6.dp.toPx()
+                val tickW = if (major) 12.dp.toPx() else 6.dp.toPx()
                 drawLine(
                     color = Color(0xFFFAF6F0).copy(alpha = if (major) 0.78f else 0.45f),
                     start = Offset(axisX - tickW, y),
@@ -1092,17 +1211,16 @@ private fun GrowthHeightRulerStage(
                 if (major && i > 0) {
                     drawLine(
                         color = Color(0xFFFAF6F0).copy(alpha = 0.14f),
-                        start = Offset(14.dp.toPx(), y),
+                        start = Offset(12.dp.toPx(), y),
                         end = Offset(axisX - tickW - 6.dp.toPx(), y),
                         strokeWidth = 0.7.dp.toPx()
                     )
                 }
             }
 
-            // Connect actual head tops across stands
             if (looks.size >= 2 && p > 0.25f) {
-                val standHeight = (size.height - 34.dp.toPx()) * 0.76f
-                val standTopBase = size.height - 34.dp.toPx() - standHeight
+                val standHeight = (size.height - 26.dp.toPx()) * 0.80f
+                val standTopBase = size.height - 26.dp.toPx() - standHeight
                 val colW = size.width / looks.size
                 val points = looks.indices.map { i ->
                     val cx = colW * (i + 0.5f)
@@ -1137,6 +1255,7 @@ private fun GrowthHeightRulerStage(
             }
         }
 
+        // Strict single-line date pill under each cutout (zero text wrapping!)
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
@@ -1153,15 +1272,28 @@ private fun GrowthHeightRulerStage(
                         record = item.record,
                         landingKey = "${item.yearMonth}_${item.record.day}",
                         phaseOffset = idx * 1.2f,
-                        modifier = Modifier.fillMaxHeight(0.76f)
+                        modifier = Modifier.fillMaxHeight(0.80f)
                     )
                     Spacer(Modifier.height(4.dp))
-                    WeatherMetaBadge(
-                        record = item.record,
-                        dateText = "${item.yearMonth.monthValue}.${item.record.day}",
-                        highlight = isLast,
-                        onClick = { onJumpToCalendarDate(item.yearMonth, item.record.day) }
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isLast) AppColors.Terracotta else Color.White.copy(alpha = 0.92f),
+                        border = if (isLast) null else BorderStroke(1.dp, AppColors.BorderHairline),
+                        modifier = Modifier
+                            .height(22.dp)
+                            .clickable { onJumpToCalendarDate(item.yearMonth, item.record.day) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 7.dp)) {
+                            Text(
+                                text = "${item.yearMonth.monthValue}.${item.record.day}",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isLast) Color.White else AppColors.InkPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1203,6 +1335,16 @@ private fun GrowthFilmTimelapseStage(
         label = "timelapse_growth_scale"
     )
 
+    val wIconId = rememberDrawableId(
+        when (currentLook.record.weatherKey) {
+            "sun" -> "ic_weather_sun"
+            "rain" -> "ic_weather_rain"
+            "snow" -> "ic_weather_snow"
+            "cloud" -> "ic_weather_cloud"
+            else -> null
+        }
+    )
+
     Box(modifier = modifier) {
         Crossfade(
             targetState = safeIdx,
@@ -1210,7 +1352,7 @@ private fun GrowthFilmTimelapseStage(
             label = "growth_film_crossfade",
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 14.dp)
+                .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 46.dp)
                 .graphicsLayer {
                     scaleX = scalePulse
                     scaleY = scalePulse
@@ -1225,48 +1367,85 @@ private fun GrowthFilmTimelapseStage(
                         contentDescription = "성장 필름",
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.BottomCenter,
-                        modifier = Modifier.fillMaxHeight(0.84f)
+                        modifier = Modifier.fillMaxHeight(0.92f)
                     )
                 } else {
                     OutfitRecordVisual(
                         record = looks[idx].record,
                         contentDescription = "성장 필름",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxHeight(0.84f)
+                        modifier = Modifier.fillMaxHeight(0.92f)
                     )
                 }
             }
         }
 
-        // Bottom Controls + Clickable Date/Weather Caption
+        // Clean bottom bar inside Timelapse
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            WeatherMetaBadge(
-                record = currentLook.record,
-                dateText = "${currentLook.yearMonth.year}.${currentLook.yearMonth.monthValue}.${currentLook.record.day}",
-                highlight = true,
-                onClick = { onJumpToCalendarDate(currentLook.yearMonth, currentLook.record.day) }
-            )
+            val metaText = listOfNotNull(
+                "${currentLook.yearMonth.year % 100}.${currentLook.yearMonth.monthValue}.${currentLook.record.day}",
+                currentLook.record.tempC?.let { "${it}°" },
+                currentLook.record.locationLabel
+            ).joinToString(" · ")
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = AppColors.Terracotta.copy(alpha = 0.94f),
+                modifier = Modifier
+                    .height(28.dp)
+                    .widthIn(max = 185.dp)
+                    .clickable { onJumpToCalendarDate(currentLook.yearMonth, currentLook.record.day) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (wIconId != 0) {
+                        Image(
+                            painter = painterResource(wIconId),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(Color.White),
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                    Text(
+                        text = metaText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color.White.copy(alpha = 0.92f),
                 border = BorderStroke(1.dp, AppColors.BorderHairline),
-                modifier = Modifier.clickable { playing = !playing }
+                modifier = Modifier
+                    .height(28.dp)
+                    .clickable { playing = !playing }
             ) {
-                Text(
-                    text = if (playing) "일시정지" else "필름 재생",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = AppColors.InkPrimary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 11.dp)) {
+                    Text(
+                        text = if (playing) "일시정지" else "필름 재생",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.InkPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -1285,29 +1464,32 @@ private fun LookbookContactSheetStage(
     Column(
         modifier = modifier
             .background(Color(0xFFF6F2EA))
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = "${edition.masthead} CONTACT SHEET",
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = Color(0xFF2B241E)
-                )
-                Text(
-                    text = "$periodLabel · ${items.size} LOOKS (사진 탭 = 잡지 표지 · 날짜 탭 = 달력 이동)",
-                    fontSize = 10.sp,
-                    color = AppColors.InkSecondary
-                )
-            }
+            Text(
+                text = "${edition.masthead} CONTACT SHEET",
+                fontFamily = FontFamily.Serif,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = Color(0xFF2B241E),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "$periodLabel · ${items.size} LOOKS",
+                fontSize = 10.sp,
+                color = AppColors.InkSecondary,
+                maxLines = 1,
+                softWrap = false
+            )
         }
         HorizontalDivider(color = Color(0xFFE0D7CA))
 
@@ -1321,9 +1503,9 @@ private fun LookbookContactSheetStage(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 54.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 8.dp)
             ) {
                 itemsIndexed(items) { idx, item ->
                     val bdId = edition.backdropIds[idx % edition.backdropIds.size]
@@ -1342,7 +1524,7 @@ private fun LookbookContactSheetStage(
                         border = BorderStroke(1.dp, Color(0xFFE2DAD0)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(0.72f)
+                            .aspectRatio(0.73f)
                             .clickable { onInspectItem(item) }
                     ) {
                         Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
@@ -1384,12 +1566,14 @@ private fun LookbookContactSheetStage(
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = AppColors.Terracotta,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                     )
                                 }
 
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (wIconId != 0) {
@@ -1404,7 +1588,9 @@ private fun LookbookContactSheetStage(
                                             text = "${item.record.tempC}°",
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = AppColors.InkSecondary
+                                            color = AppColors.InkSecondary,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -1427,6 +1613,7 @@ private fun LookbookContactSheetStage(
                                         fontSize = 8.5.sp,
                                         color = AppColors.InkSecondary,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1705,7 +1892,9 @@ private fun DirectionSettingsSheet(
                                     text = p.label,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) Color.White else AppColors.InkPrimary
+                                    color = if (active) Color.White else AppColors.InkPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
