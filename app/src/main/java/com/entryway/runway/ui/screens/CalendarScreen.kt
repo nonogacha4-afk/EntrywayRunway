@@ -35,16 +35,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -101,7 +98,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.entryway.runway.R
-import com.entryway.runway.data.CalendarThemeCatalog
 import com.entryway.runway.data.CalendarThemePalette
 import com.entryway.runway.data.CalendarThemeSpec
 import com.entryway.runway.data.MotionCadence
@@ -194,7 +190,7 @@ fun CalendarScreen(
     onOpenBrushEditor: (YearMonth, Int) -> Unit,
     onMinimizeBgCutout: () -> Unit,
     onRefreshCalendarWeather: () -> Unit = {},
-    onSelectCalendarTheme: (String) -> Unit = {}
+    onShuffleCalendarTheme: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -215,7 +211,6 @@ fun CalendarScreen(
     val uiColors = remember(theme.id) { theme.palette.toUiColors() }
     val records = state.currentRecords
     var showMonthPicker by remember { mutableStateOf(false) }
-    var showThemePicker by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
     var actionMenuDay by remember { mutableStateOf<Int?>(null) }
     var pendingPickDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -230,9 +225,8 @@ fun CalendarScreen(
         }
     }
 
-    BackHandler(enabled = showThemePicker || showMonthPicker || showUpdateSheet || actionMenuDay != null || state.pendingDeleteDay != null || state.bgCutoutFailedDate != null) {
+    BackHandler(enabled = showMonthPicker || showUpdateSheet || actionMenuDay != null || state.pendingDeleteDay != null || state.bgCutoutFailedDate != null) {
         when {
-            showThemePicker -> showThemePicker = false
             showUpdateSheet -> showUpdateSheet = false
             showMonthPicker -> showMonthPicker = false
             actionMenuDay != null -> actionMenuDay = null
@@ -311,7 +305,7 @@ fun CalendarScreen(
                 onCycleWeather = onCycleWeather,
                 onSelectStageMode = onSetStageMode,
                 onStageLongPress = { day -> actionMenuDay = day },
-                onOpenThemePicker = { showThemePicker = true }
+                onShuffleTheme = onShuffleCalendarTheme
             )
 
             // Month navigation & Real Weather pill
@@ -1432,190 +1426,6 @@ fun CalendarScreen(
                 }
             }
         }
-
-        // Calendar Theme Picker Modal (10 Popular Art Styles + Composition Metadata)
-        if (showThemePicker) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.46f))
-                    .clickable { showThemePicker = false },
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
-                    color = uiColors.bgTop,
-                    border = BorderStroke(1.dp, uiColors.borderSubtle),
-                    modifier = Modifier
-                        .padding(10.dp)
-                        .fillMaxWidth()
-                        .heightIn(max = 560.dp)
-                        .clickable(enabled = false) {}
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "달력 화풍 · 구도 테마 (${CalendarThemeCatalog.size})",
-                                    fontFamily = uiColors.titleFont,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = uiColors.inkPrimary
-                                )
-                                Text(
-                                    text = "구도·광원 메타 정보에 맞춰 캐릭터가 이동하고 색감이 맞춰져요 (계속 추가 예정)",
-                                    fontSize = 11.sp,
-                                    color = uiColors.inkSecondary,
-                                    maxLines = 2
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = uiColors.cardBase,
-                                border = BorderStroke(1.dp, uiColors.borderSubtle),
-                                modifier = Modifier.clickable { showThemePicker = false }
-                            ) {
-                                Text(
-                                    text = "닫기",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = uiColors.inkPrimary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-
-                        CalendarThemeCatalog.chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                pair.forEach { item ->
-                                    val isCurrent = item.id == theme.id
-                                    val previewId = rememberDrawableId(item.previewDrawableName)
-                                    val itemAccent = Color(item.palette.accentPrimary)
-                                    val itemCard = Color(item.palette.cardBase)
-                                    val itemInk = Color(item.palette.inkPrimary)
-                                    val itemSub = Color(item.palette.inkSecondary)
-
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = itemCard,
-                                        border = BorderStroke(
-                                            width = if (isCurrent) 2.dp else 1.dp,
-                                            color = if (isCurrent) itemAccent else Color(item.palette.borderSubtle)
-                                        ),
-                                        shadowElevation = if (isCurrent) 3.dp else 0.dp,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable {
-                                                onSelectCalendarTheme(item.id)
-                                                showThemePicker = false
-                                            }
-                                    ) {
-                                        Column {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(16f / 9.4f)
-                                                    .background(Color(item.palette.bgBottom))
-                                            ) {
-                                                if (previewId != 0) {
-                                                    Image(
-                                                        painter = painterResource(previewId),
-                                                        contentDescription = item.name,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
-                                                    )
-                                                }
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = Color.Black.copy(alpha = 0.60f),
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomStart)
-                                                        .padding(6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = item.composition.compositionTag,
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = Color.White,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                                if (isCurrent) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(999.dp),
-                                                        color = itemAccent,
-                                                        modifier = Modifier
-                                                            .align(Alignment.TopEnd)
-                                                            .padding(6.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "적용 중",
-                                                            fontSize = 9.5.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color.White,
-                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Column(
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(8.dp)
-                                                            .clip(CircleShape)
-                                                            .background(itemAccent)
-                                                    )
-                                                    Text(
-                                                        text = item.name,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = itemInk,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Text(
-                                                    text = item.subtitle,
-                                                    fontSize = 10.sp,
-                                                    color = itemSub,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1811,7 +1621,7 @@ private fun SeasonalArtwallStage(
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
     onStageLongPress: (Int) -> Unit,
-    onOpenThemePicker: () -> Unit
+    onShuffleTheme: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -2178,7 +1988,7 @@ private fun SeasonalArtwallStage(
             }
         }
 
-        // Sleek single bottom-right Theme Pill on stage (zero clutter)
+        // Sleek single bottom-right Random Theme Pill on stage (zero clutter)
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = uiColors.cardBase.copy(alpha = 0.90f),
@@ -2187,15 +1997,15 @@ private fun SeasonalArtwallStage(
                 .align(Alignment.BottomEnd)
                 .padding(end = 8.dp, bottom = 8.dp)
                 .height(24.dp)
-                .widthIn(max = 136.dp)
-                .clickable { onOpenThemePicker() }
+                .widthIn(max = 148.dp)
+                .clickable { onShuffleTheme() }
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.padding(horizontal = 9.dp)
             ) {
                 Text(
-                    text = "${theme.name} ▾",
+                    text = "랜덤 · ${theme.name}",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = uiColors.inkPrimary,

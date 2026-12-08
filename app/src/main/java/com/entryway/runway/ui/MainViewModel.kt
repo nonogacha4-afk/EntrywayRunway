@@ -1,7 +1,6 @@
 package com.entryway.runway.ui
 
 import android.app.Application
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -19,6 +18,7 @@ import androidx.lifecycle.viewModelScope
 import com.entryway.runway.BuildConfig
 import com.entryway.runway.data.AppUpdater
 import com.entryway.runway.data.BackdropVisual
+import com.entryway.runway.data.CalendarThemeCatalog
 import com.entryway.runway.data.CalendarThemeSpec
 import com.entryway.runway.data.DefaultImportWindows
 import com.entryway.runway.data.findCalendarTheme
@@ -277,7 +277,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = OutfitRepository(application)
     private val scanner = GalleryScanner(application)
     private val locationWeatherService = LocationWeatherService(application)
-    private val prefs = application.getSharedPreferences("entryway_prefs", Context.MODE_PRIVATE)
 
     private val today = LocalDate.now()
     private val shortFmt = DateTimeFormatter.ofPattern("MM.dd")
@@ -288,9 +287,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ImportDatePreset("30d", "최근 30일", today.minusDays(29), today, "${today.minusDays(29).format(shortFmt)}–${today.format(shortFmt)}"),
     )
 
+    private fun pickRandomThemeId(excludeId: String? = null): String =
+        CalendarThemeCatalog.filter { it.id != excludeId }.ifEmpty { CalendarThemeCatalog }.random().id
+
     private val _uiState = MutableStateFlow(
         MainUiState(
-            calendarThemeId = prefs.getString("calendar_theme_id", "ghibli") ?: "ghibli",
+            calendarThemeId = pickRandomThemeId(),
             datePresets = defaultPresets,
             dateStart = today.minusDays(6),
             dateEnd = today,
@@ -398,7 +400,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectDay(day: Int) {
-        _uiState.update { it.copy(selectedDay = day) }
+        _uiState.update {
+            it.copy(
+                selectedDay = day,
+                calendarThemeId = pickRandomThemeId(it.calendarThemeId)
+            )
+        }
         refreshCalendarSelectedDayWeather()
     }
 
@@ -1525,6 +1532,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeTab = MainTab.CALENDAR,
                 activeYearMonth = targetYm,
+                calendarThemeId = pickRandomThemeId(it.calendarThemeId),
                 weatherType = seasonForYearMonth(targetYm).defaultWeather,
                 selectedDay = day,
                 runwayLookbookInspectItem = null
@@ -2030,10 +2038,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // IN-APP UPDATER
     // ==========================================
 
-    fun selectCalendarTheme(themeId: String) {
-        val resolved = findCalendarTheme(themeId).id
-        prefs.edit().putString("calendar_theme_id", resolved).apply()
-        _uiState.update { it.copy(calendarThemeId = resolved) }
+    fun shuffleCalendarTheme() {
+        _uiState.update { it.copy(calendarThemeId = pickRandomThemeId(it.calendarThemeId)) }
     }
 
     fun setCutoutMode(mode: CutoutMode) {
