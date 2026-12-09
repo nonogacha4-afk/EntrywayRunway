@@ -423,193 +423,213 @@ fun CalendarScreen(
                 }
             }
 
-            // Weekday Headers (synchronized with active theme font & ink colors)
-            val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                weekdays.forEachIndexed { index, label ->
-                    Text(
-                        text = label,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        fontFamily = uiColors.titleFont,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = when (index) {
-                            0 -> uiColors.sundayColor
-                            6 -> uiColors.saturdayColor
-                            else -> uiColors.inkSecondary
-                        }
-                    )
-                }
-            }
-
-            // Dynamic 5-or-6 row Scrapbook & Wooden Shelf Calendar Grid
-            val rowCount = ((season.leadingEmpty + season.daysInMonth + 6) / 7).coerceAtLeast(5)
-            val totalSlots = rowCount * 7
-            val miniPropNames = listOf(
-                "prop_boots",
-                "prop_plant",
-                "prop_umbrella",
-                "prop_cat",
-                "prop_backpack",
-                "prop_flowers"
-            )
-            val emptyPropMap = remember(season.yearMonth, season.leadingEmpty, season.daysInMonth) {
-                val emptySlots = (0 until totalSlots).filter { s ->
-                    val d = s - season.leadingEmpty + 1
-                    d < 1 || d > season.daysInMonth
-                }
-                val chosenSlots = buildList {
-                    emptySlots.firstOrNull()?.let { add(it) }
-                    emptySlots.lastOrNull { it !in this }?.let { add(it) }
-                    if (emptySlots.size >= 4) {
-                        emptySlots[emptySlots.size / 2].takeIf { it !in this }?.let { add(it) }
-                    }
-                }
-                chosenSlots.mapIndexed { idx, slot ->
-                    val pick = (season.monthNum + idx * 2 + (slot % 3)) % miniPropNames.size
-                    slot to miniPropNames[pick]
-                }.toMap()
-            }
-
-            Column(
+            // Handcrafted Nano Banana 3 Artbook Calendar Board (Weekdays + 5/6-row Grid)
+            val calBoardId = rememberDrawableId("cal_board_storybook")
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.5.dp, uiColors.stageFrame.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                    .background(uiColors.cardBase)
             ) {
-                for (rowIdx in 0 until rowCount) {
+                if (calBoardId != 0) {
+                    Image(
+                        painter = painterResource(id = calBoardId),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(uiColors.bgTop.copy(alpha = 0.24f))
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 9.dp, vertical = 9.dp)
+                ) {
+                    // Clean Planner Weekday Headers
+                    val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        weekdays.forEachIndexed { index, label ->
+                            Text(
+                                text = label,
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center,
+                                fontFamily = FontFamily.SansSerif,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp,
+                                color = when (index) {
+                                    0 -> uiColors.sundayColor
+                                    6 -> uiColors.saturdayColor
+                                    else -> uiColors.inkSecondary
+                                }
+                            )
+                        }
+                    }
+
+                    // Dynamic 5-or-6 row Calendar Grid on the real illustrated stationery page
+                    val rowCount = ((season.leadingEmpty + season.daysInMonth + 6) / 7).coerceAtLeast(5)
+                    val totalSlots = rowCount * 7
+                    val miniPropNames = listOf(
+                        "prop_boots",
+                        "prop_plant",
+                        "prop_umbrella",
+                        "prop_cat",
+                        "prop_backpack",
+                        "prop_flowers"
+                    )
+                    val emptyPropMap = remember(season.yearMonth, season.leadingEmpty, season.daysInMonth) {
+                        val emptySlots = (0 until totalSlots).filter { s ->
+                            val d = s - season.leadingEmpty + 1
+                            d < 1 || d > season.daysInMonth
+                        }
+                        val chosenSlots = buildList {
+                            emptySlots.firstOrNull()?.let { add(it) }
+                            emptySlots.lastOrNull { it !in this }?.let { add(it) }
+                            if (emptySlots.size >= 4) {
+                                emptySlots[emptySlots.size / 2].takeIf { it !in this }?.let { add(it) }
+                            }
+                        }
+                        chosenSlots.mapIndexed { idx, slot ->
+                            val pick = (season.monthNum + idx * 2 + (slot % 3)) % miniPropNames.size
+                            slot to miniPropNames[pick]
+                        }.toMap()
+                    }
+
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(bottom = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            for (colIdx in 0 until 7) {
-                                val slot = rowIdx * 7 + colIdx
-                                val day = slot - season.leadingEmpty + 1
-                                if (day < 1 || day > season.daysInMonth) {
-                                    val propName = emptyPropMap[slot]
-                                    val propId = if (propName != null) rememberDrawableId(propName) else 0
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                        contentAlignment = Alignment.BottomCenter
-                                    ) {
-                                        if (propId != 0) {
-                                            val propTiltDeg = if (slot % 2 == 0) -3.2f else 3.2f
-                                            Image(
-                                                painter = painterResource(id = propId),
-                                                contentDescription = "현관 미니 소품",
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier
-                                                    .fillMaxSize(0.84f)
-                                                    .padding(bottom = 1.dp)
-                                                    .graphicsLayer {
-                                                        rotationZ = propTiltDeg
-                                                        translationX = tilt.x * 2.5.dp.toPx()
-                                                        translationY = tilt.y * 1.5.dp.toPx()
-                                                    }
-                                            )
+                        for (rowIdx in 0 until rowCount) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                for (colIdx in 0 until 7) {
+                                    val slot = rowIdx * 7 + colIdx
+                                    val day = slot - season.leadingEmpty + 1
+                                    if (day < 1 || day > season.daysInMonth) {
+                                        val propName = emptyPropMap[slot]
+                                        val propId = if (propName != null) rememberDrawableId(propName) else 0
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                            contentAlignment = Alignment.BottomCenter
+                                        ) {
+                                            if (propId != 0) {
+                                                val propTiltDeg = if (slot % 2 == 0) -3.2f else 3.2f
+                                                Image(
+                                                    painter = painterResource(id = propId),
+                                                    contentDescription = "현관 미니 소품",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .fillMaxSize(0.84f)
+                                                        .padding(bottom = 1.dp)
+                                                        .graphicsLayer {
+                                                            rotationZ = propTiltDeg
+                                                            translationX = tilt.x * 2.5.dp.toPx()
+                                                            translationY = tilt.y * 1.5.dp.toPx()
+                                                        }
+                                                )
+                                            }
                                         }
-                                    }
-                                } else {
-                                    val record = records[day]
-                                    val isSelected = day == state.selectedDay
-                                    val isJustLanded = day == state.justLandedDay
-                                    val isDraggingSource = day == draggingDay
-                                    val isDropTarget = day == hoverTargetDay && draggingDay != null && draggingDay != day
-                                    val isProcessingBgCutout = state.bgCutoutMonthKey == state.currentMonthKey && state.bgCutoutDay == day
+                                    } else {
+                                        val record = records[day]
+                                        val isSelected = day == state.selectedDay
+                                        val isJustLanded = day == state.justLandedDay
+                                        val isDraggingSource = day == draggingDay
+                                        val isDropTarget = day == hoverTargetDay && draggingDay != null && draggingDay != day
+                                        val isProcessingBgCutout = state.bgCutoutMonthKey == state.currentMonthKey && state.bgCutoutDay == day
 
-                                    CalendarDayCell(
-                                        day = day,
-                                        isSunday = colIdx == 0,
-                                        record = record,
-                                        themeId = theme.id,
-                                        uiColors = uiColors,
-                                        tilt = tilt,
-                                        isSelected = isSelected,
-                                        isJustLanded = isJustLanded,
-                                        isDraggingSource = isDraggingSource,
-                                        isDropTarget = isDropTarget,
-                                        willSwap = isDropTarget && record != null,
-                                        isProcessingBgCutout = isProcessingBgCutout,
-                                        onBoundsUpdated = { rect -> cellBounds[day] = rect },
-                                        onTap = { onSelectDay(day) },
-                                        onEmptyLongPress = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            actionMenuDay = day
-                                        },
-                                        onDragStart = { startWindowPos ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            draggingDay = day
-                                            dragFingerWindowPos = startWindowPos
-                                            dragMaxDistance = 0f
-                                            hoverTargetDay = null
-                                            hoverDeleteZone = false
-                                        },
-                                        onDragDelta = { delta ->
-                                            dragFingerWindowPos += delta
-                                            dragMaxDistance += delta.getDistance()
-                                            val delRect = deleteZoneBounds
-                                            val overDel = delRect?.contains(dragFingerWindowPos) == true
-                                            hoverDeleteZone = overDel
-                                            if (overDel) {
+                                        CalendarDayCell(
+                                            day = day,
+                                            isSunday = colIdx == 0,
+                                            record = record,
+                                            themeId = theme.id,
+                                            uiColors = uiColors,
+                                            tilt = tilt,
+                                            isSelected = isSelected,
+                                            isJustLanded = isJustLanded,
+                                            isDraggingSource = isDraggingSource,
+                                            isDropTarget = isDropTarget,
+                                            willSwap = isDropTarget && record != null,
+                                            isProcessingBgCutout = isProcessingBgCutout,
+                                            onBoundsUpdated = { rect -> cellBounds[day] = rect },
+                                            onTap = { onSelectDay(day) },
+                                            onEmptyLongPress = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                actionMenuDay = day
+                                            },
+                                            onDragStart = { startWindowPos ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                draggingDay = day
+                                                dragFingerWindowPos = startWindowPos
+                                                dragMaxDistance = 0f
                                                 hoverTargetDay = null
-                                            } else {
-                                                hoverTargetDay = cellBounds.entries.firstOrNull { (d, r) ->
-                                                    d != day && r.contains(dragFingerWindowPos)
-                                                }?.key
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            val src = draggingDay
-                                            val target = hoverTargetDay
-                                            val overDel = hoverDeleteZone
-                                            val movedFar = dragMaxDistance >= 18f
-                                            draggingDay = null
-                                            hoverTargetDay = null
-                                            hoverDeleteZone = false
-
-                                            if (src != null) {
-                                                when {
-                                                    overDel -> onDeleteViaDropZone(src)
-                                                    target != null && target != src -> onMoveOrSwapDay(src, target)
-                                                    !movedFar -> actionMenuDay = src
+                                                hoverDeleteZone = false
+                                            },
+                                            onDragDelta = { delta ->
+                                                dragFingerWindowPos += delta
+                                                dragMaxDistance += delta.getDistance()
+                                                val delRect = deleteZoneBounds
+                                                val overDel = delRect?.contains(dragFingerWindowPos) == true
+                                                hoverDeleteZone = overDel
+                                                if (overDel) {
+                                                    hoverTargetDay = null
+                                                } else {
+                                                    hoverTargetDay = cellBounds.entries.firstOrNull { (d, r) ->
+                                                        d != day && r.contains(dragFingerWindowPos)
+                                                    }?.key
                                                 }
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            draggingDay = null
-                                            hoverTargetDay = null
-                                            hoverDeleteZone = false
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                    )
+                                            },
+                                            onDragEnd = {
+                                                val src = draggingDay
+                                                val target = hoverTargetDay
+                                                val overDel = hoverDeleteZone
+                                                val movedFar = dragMaxDistance >= 18f
+                                                draggingDay = null
+                                                hoverTargetDay = null
+                                                hoverDeleteZone = false
+
+                                                if (src != null) {
+                                                    when {
+                                                        overDel -> onDeleteViaDropZone(src)
+                                                        target != null && target != src -> onMoveOrSwapDay(src, target)
+                                                        !movedFar -> actionMenuDay = src
+                                                    }
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                draggingDay = null
+                                                hoverTargetDay = null
+                                                hoverDeleteZone = false
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
                                 }
                             }
                         }
-                        CalendarShelfLedge(
-                            themeId = theme.id,
-                            uiColors = uiColors,
-                            modifier = Modifier.fillMaxWidth().height(3.5.dp)
-                        )
                     }
                 }
             }
@@ -1472,51 +1492,6 @@ fun CalendarScreen(
 }
 
 @Composable
-private fun CalendarShelfLedge(
-    themeId: String,
-    uiColors: CalendarUiColors,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        when (themeId) {
-            "pixel" -> {
-                drawRect(uiColors.stageFrame.copy(alpha = 0.55f), Offset(0f, 0f), Size(w, h * 0.55f))
-                drawRect(uiColors.borderSubtle.copy(alpha = 0.50f), Offset(0f, h * 0.55f), Size(w, h * 0.45f))
-            }
-            "doodle", "sketch" -> {
-                val p = Path().apply {
-                    moveTo(2f, h * 0.45f)
-                    quadraticTo(w * 0.35f, h * 0.15f, w * 0.70f, h * 0.55f)
-                    quadraticTo(w * 0.88f, h * 0.72f, w - 2f, h * 0.38f)
-                }
-                drawPath(
-                    path = p,
-                    color = uiColors.stageFrame.copy(alpha = if (themeId == "doodle") 0.52f else 0.38f),
-                    style = Stroke(width = if (themeId == "doodle") 1.8.dp.toPx() else 1.1.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-            else -> {
-                // Warm wooden shelf plank edge + soft drop shadow
-                drawRoundRect(
-                    color = uiColors.stageFrame.copy(alpha = 0.44f),
-                    topLeft = Offset(0f, 0f),
-                    size = Size(w, h * 0.58f),
-                    cornerRadius = CornerRadius(h * 0.3f, h * 0.3f)
-                )
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = 0.08f),
-                    topLeft = Offset(2f, h * 0.58f),
-                    size = Size((w - 4f).coerceAtLeast(1f), h * 0.42f),
-                    cornerRadius = CornerRadius(h * 0.2f, h * 0.2f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun CalendarDayCell(
     day: Int,
     isSunday: Boolean,
@@ -1546,25 +1521,27 @@ private fun CalendarDayCell(
         label = "cellLand"
     )
     val selectLift by animateFloatAsState(
-        targetValue = if (isSelected) 1.04f else 1f,
+        targetValue = if (isSelected) 1.045f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
         label = "cellLift"
     )
     val stickerTiltDeg = if (record != null && !isSelected && !isDraggingSource && themeId != "pixel") {
-        ((day * 7) % 5 - 2) * 1.15f
+        ((day * 7) % 5 - 2) * 0.9f
     } else 0f
 
     val borderColor = when {
         isDropTarget || isSelected || isDraggingSource || isProcessingBgCutout -> uiColors.accentPrimary
-        record != null -> uiColors.accentSoft
-        else -> uiColors.borderSubtle.copy(alpha = 0.64f)
+        record != null -> uiColors.accentSoft.copy(alpha = 0.85f)
+        else -> uiColors.borderSubtle.copy(alpha = 0.44f)
     }
     val bgColor = when {
-        isDropTarget || isSelected || isProcessingBgCutout -> uiColors.cardSelected
-        record != null -> uiColors.cardRecorded
-        else -> uiColors.cardBase.copy(alpha = 0.84f)
+        isDropTarget || isSelected || isProcessingBgCutout -> uiColors.cardSelected.copy(alpha = 0.96f)
+        record != null -> uiColors.cardBase.copy(alpha = 0.94f)
+        else -> uiColors.cardBase.copy(alpha = 0.56f)
     }
-    val cellShape = if (themeId == "pixel") RoundedCornerShape(4.dp) else RoundedCornerShape(11.dp)
+    val cellShape = if (themeId == "pixel") RoundedCornerShape(5.dp) else RoundedCornerShape(10.dp)
+    val washiDrawableName = if (day % 2 == 0) "washi_tape_sage" else "washi_tape_plaid"
+    val washiId = if (record != null) rememberDrawableId(washiDrawableName) else 0
 
     Box(
         modifier = modifier
@@ -1573,19 +1550,13 @@ private fun CalendarDayCell(
                 scaleX = selectLift
                 scaleY = selectLift
                 if (isSelected) {
-                    translationX = tilt.x * 2.2.dp.toPx()
-                    translationY = tilt.y * 1.4.dp.toPx()
-                    shadowElevation = 4.dp.toPx()
+                    translationX = tilt.x * 2.4.dp.toPx()
+                    translationY = tilt.y * 1.5.dp.toPx()
+                    shadowElevation = 5.dp.toPx()
+                } else if (record != null) {
+                    shadowElevation = 1.8.dp.toPx()
                 }
             }
-            .clip(cellShape)
-            .background(bgColor)
-            .border(
-                width = if (isSelected || isDropTarget || isProcessingBgCutout) 1.8.dp else 1.dp,
-                color = borderColor,
-                shape = cellShape
-            )
-            .alpha(if (isDraggingSource) 0.35f else 1f)
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInWindow()
                 cellWindowTopLeft = Offset(b.left, b.top)
@@ -1616,82 +1587,78 @@ private fun CalendarDayCell(
                     )
                 }
             )
-            .padding(horizontal = 3.dp, vertical = 3.dp)
     ) {
-        // Theme-specific card ornament + tilt-reactive light sheen
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            when (themeId) {
-                "ghibli", "gouache", "hanok" -> {
-                    if (record != null || isSelected) {
-                        val notchColor = uiColors.bgBottom.copy(alpha = 0.65f)
-                        for (k in 1..3) {
-                            drawCircle(notchColor, radius = 1.6f, center = Offset(w * k / 4f, 0f))
-                            drawCircle(notchColor, radius = 1.6f, center = Offset(w * k / 4f, h))
-                        }
-                    }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(cellShape)
+                .background(bgColor)
+                .border(
+                    width = if (isSelected || isDropTarget || isProcessingBgCutout) 1.7.dp else 0.85.dp,
+                    color = borderColor,
+                    shape = cellShape
+                )
+                .alpha(if (isDraggingSource) 0.35f else 1f)
+                .padding(horizontal = 3.dp, vertical = 3.dp)
+        ) {
+            if (isSelected) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val sheenX = size.width * (0.5f + tilt.x * 0.35f)
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.34f),
+                        start = Offset(sheenX - 10f, 0f),
+                        end = Offset(sheenX + 14f, size.height),
+                        strokeWidth = 10.dp.toPx()
+                    )
                 }
-                "pixel" -> {
-                    drawLine(Color.White.copy(alpha = 0.55f), Offset(0f, 1f), Offset(w, 1f), strokeWidth = 2f)
-                    drawLine(Color.Black.copy(alpha = 0.14f), Offset(0f, h - 1f), Offset(w, h - 1f), strokeWidth = 2f)
-                }
-                "citypop", "wes", "riso" -> {
-                    if (record != null || isSelected) {
-                        val punch = uiColors.bgBottom
-                        drawCircle(punch, radius = 3.5f, center = Offset(0f, h * 0.5f))
-                        drawCircle(punch, radius = 3.5f, center = Offset(w, h * 0.5f))
-                    }
-                }
-                "doodle" -> {
-                    if (isSelected) {
-                        // Cute red colored-pencil circle around selected day number
-                        drawCircle(
-                            color = uiColors.sundayColor.copy(alpha = 0.62f),
-                            radius = 9.5.dp.toPx(),
-                            center = Offset(9.5.dp.toPx(), 9.dp.toPx()),
-                            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            }
+
+            // Crisp, planner-grade day numeral badge
+            when {
+                isSelected || isProcessingBgCutout -> {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = uiColors.accentPrimary,
+                        modifier = Modifier.align(Alignment.TopStart)
+                    ) {
+                        Text(
+                            text = day.toString(),
+                            fontFamily = FontFamily.SansSerif,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 1.dp)
                         )
                     }
                 }
+                record != null -> {
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = uiColors.cardBase.copy(alpha = 0.90f),
+                        border = BorderStroke(0.6.dp, uiColors.borderSubtle.copy(alpha = 0.48f)),
+                        modifier = Modifier.align(Alignment.TopStart)
+                    ) {
+                        Text(
+                            text = day.toString(),
+                            fontFamily = FontFamily.SansSerif,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSunday) uiColors.sundayColor else uiColors.inkPrimary,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                        )
+                    }
+                }
+                else -> {
+                    Text(
+                        text = day.toString(),
+                        fontFamily = FontFamily.SansSerif,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isSunday) uiColors.sundayColor else uiColors.inkPrimary.copy(alpha = 0.78f),
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 1.dp)
+                    )
+                }
             }
-            if (isSelected) {
-                val sheenX = w * (0.5f + tilt.x * 0.35f)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.32f),
-                    start = Offset(sheenX - 10f, 0f),
-                    end = Offset(sheenX + 14f, h),
-                    strokeWidth = 10.dp.toPx()
-                )
-            }
-        }
-
-        // Translucent pastel masking tape strip at top of recorded stickers
-        if (record != null && themeId != "pixel") {
-            val tapeAngle = if (day % 2 == 0) -3.5f else 3.5f
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 0.5.dp)
-                    .width(15.dp)
-                    .height(4.5.dp)
-                    .graphicsLayer { rotationZ = tapeAngle }
-                    .background(uiColors.accentSoft.copy(alpha = 0.42f), RoundedCornerShape(1.dp))
-            )
-        }
-        Text(
-            text = day.toString(),
-            fontFamily = uiColors.titleFont,
-            fontSize = 10.sp,
-            fontWeight = if (isSelected || record != null) FontWeight.Bold else FontWeight.SemiBold,
-            color = when {
-                isSelected || isProcessingBgCutout -> uiColors.accentPrimary
-                isSunday -> uiColors.sundayColor
-                record != null -> uiColors.inkPrimary
-                else -> uiColors.inkSecondary
-            },
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 1.dp)
-        )
         if (record != null && !isProcessingBgCutout && !isDropTarget) {
             val cellWeatherIcon = rememberDrawableId(
                 when (record.weatherKey) {
@@ -1770,6 +1737,21 @@ private fun CalendarDayCell(
                     .fillMaxHeight(0.8f * scale)
             )
         }
+        }
+        if (washiId != 0) {
+            val tapeAngle = if (day % 2 == 0) -3f else 3f
+            Image(
+                painter = painterResource(id = washiId),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-2).dp)
+                    .width(24.dp)
+                    .height(7.dp)
+                    .graphicsLayer { rotationZ = tapeAngle }
+            )
+        }
     }
 }
 
@@ -1839,8 +1821,13 @@ private fun SeasonalArtwallStage(
 
     val parallaxShiftXPx = with(density) { (-(curXFrac - 0.5f) * 2.1f * meta.parallaxShiftDp - tilt.x * 10f).dp.toPx() }
     val parallaxShiftYPx = with(density) { ((0.90f - curYFrac) * 1.4f * meta.parallaxShiftDp - tilt.y * 6f).dp.toPx() }
-    val bgZoom = 1.07f + (meta.parallaxZoom - 1f) * t
+    val bgZoom = 1.09f + (meta.parallaxZoom - 1f) * t
     val rackBlurDp = lerpFloat(meta.rackFocusStartBlurDp, meta.rackFocusEndBlurDp, t)
+    val fgFrameName = when (theme.id) {
+        "ghibli", "gouache", "hanok", "clay", "doodle" -> "fg_storybook_frame"
+        else -> "fg_editorial_frame"
+    }
+    val fgRes = rememberDrawableId(fgFrameName)
 
     Box(
         modifier = Modifier
@@ -1886,7 +1873,7 @@ private fun SeasonalArtwallStage(
             )
         }
 
-        // Warm morning sunbeam tint synced with active theme
+        // Layer 1.5: Warm morning sunbeam tint synced with active theme
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1899,70 +1886,7 @@ private fun SeasonalArtwallStage(
                 )
         )
 
-        WeatherParticleCanvas(
-            weatherKey = weatherKey,
-            weather = weather,
-            sunbeamColor = uiColors.sunbeamTint,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = tilt.x * 13.dp.toPx()
-                    translationY = tilt.y * 7.dp.toPx()
-                }
-        )
-
-        // Top-left Date Weather Icon matched to active art-style theme (pure icon, zero pill/text)
-        StageWeatherThemeIcon(
-            weatherKey = weatherKey,
-            themeId = theme.id,
-            accentColor = uiColors.accentPrimary,
-            inkColor = uiColors.inkPrimary,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(10.dp)
-                .size(28.dp)
-                .semantics { contentDescription = "선택 날짜 날씨" }
-                .clickable { onCycleWeather() }
-        )
-
-        // Top-right Mode Switcher (Theme-Adaptive Handcrafted Icons Only)
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = uiColors.cardBase.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, uiColors.borderSubtle),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StageViewMode.entries.forEach { mode ->
-                    val active = mode == stageMode
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (active) uiColors.accentPrimary else Color.Transparent,
-                        modifier = Modifier
-                            .size(width = 28.dp, height = 24.dp)
-                            .semantics { contentDescription = mode.label }
-                            .clickable { onSelectStageMode(mode) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            StageModeThemeIcon(
-                                mode = mode,
-                                themeId = theme.id,
-                                tint = if (active) Color.White else uiColors.inkSecondary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Character Floor Stage
+        // Layer 2 (Mid): Character Floor Stage behind foreground doorway/foliage
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1978,8 +1902,8 @@ private fun SeasonalArtwallStage(
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
                             val stageHPx = with(density) { maxHeight.toPx() }
-                            val dollTiltXPx = with(density) { (tilt.x * 5.5f).dp.toPx() }
-                            val dollTiltYPx = with(density) { (tilt.y * 3f).dp.toPx() }
+                            val dollTiltXPx = with(density) { (tilt.x * 4.0f).dp.toPx() }
+                            val dollTiltYPx = with(density) { (tilt.y * 2.0f).dp.toPx() }
                             PaperDollStand(
                                 record = heroRecord,
                                 contentDescription = "오늘의 코디",
@@ -2098,6 +2022,86 @@ private fun SeasonalArtwallStage(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Layer 3 (Near Foreground): Nano Banana 3 transparent doorframe/ivy/curtain vignette IN FRONT OF cutout!
+        if (fgRes != 0) {
+            Image(
+                painter = painterResource(id = fgRes),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.09f
+                        scaleY = 1.09f
+                        translationX = tilt.x * 16.dp.toPx()
+                        translationY = tilt.y * 9.dp.toPx()
+                    }
+            )
+        }
+
+        // Layer 4 (Atmosphere): Weather particles drifting across entire pop-up diorama
+        WeatherParticleCanvas(
+            weatherKey = weatherKey,
+            weather = weather,
+            sunbeamColor = uiColors.sunbeamTint,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = tilt.x * 19.dp.toPx()
+                    translationY = tilt.y * 10.dp.toPx()
+                }
+        )
+
+        // Layer 5: Minimal top-corner weather & mode icons
+        StageWeatherThemeIcon(
+            weatherKey = weatherKey,
+            themeId = theme.id,
+            accentColor = uiColors.accentPrimary,
+            inkColor = uiColors.inkPrimary,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp)
+                .size(28.dp)
+                .semantics { contentDescription = "선택 날짜 날씨" }
+                .clickable { onCycleWeather() }
+        )
+
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = uiColors.cardBase.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, uiColors.borderSubtle),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StageViewMode.entries.forEach { mode ->
+                    val active = mode == stageMode
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (active) uiColors.accentPrimary else Color.Transparent,
+                        modifier = Modifier
+                            .size(width = 28.dp, height = 24.dp)
+                            .semantics { contentDescription = mode.label }
+                            .clickable { onSelectStageMode(mode) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            StageModeThemeIcon(
+                                mode = mode,
+                                themeId = theme.id,
+                                tint = if (active) Color.White else uiColors.inkSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
                     }
                 }
