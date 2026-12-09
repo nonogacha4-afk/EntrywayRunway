@@ -47,6 +47,7 @@ import com.entryway.runway.media.GalleryScanner
 import com.entryway.runway.media.LocationWeatherInfo
 import com.entryway.runway.media.LocationWeatherService
 import com.entryway.runway.media.ManualEraseStroke
+import com.entryway.runway.media.MonthlyPosterExporter
 import com.entryway.runway.media.Sam2CutoutSession
 import com.entryway.runway.media.SmartTouchStroke
 import com.entryway.runway.media.SubjectCutoutEngine
@@ -132,7 +133,7 @@ sealed interface UpdateUiState {
 data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
     val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
-    val calendarThemeId: String = "ghibli",
+    val calendarThemeId: String = "nb3_storybook",
     val isStageCutoutStylized: Boolean = false,
     val isStylizingStageCutout: Boolean = false,
     val styledStageBitmap: Bitmap? = null,
@@ -297,7 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         MainUiState(
-            calendarThemeId = pickRandomThemeId(),
+            calendarThemeId = "nb3_storybook",
             datePresets = defaultPresets,
             dateStart = today.minusDays(6),
             dateEnd = today,
@@ -372,6 +373,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1
             st.copy(
                 activeYearMonth = nextYm,
+                calendarThemeId = pickRandomThemeId(st.calendarThemeId),
                 weatherType = nextSeason.defaultWeather,
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
                 isStageCutoutStylized = false,
@@ -391,6 +393,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1
             st.copy(
                 activeYearMonth = nextYm,
+                calendarThemeId = pickRandomThemeId(st.calendarThemeId),
                 weatherType = nextSeason.defaultWeather,
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
                 isStageCutoutStylized = false,
@@ -1746,6 +1749,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(runwayToast = msg) }
             delay(2800)
             _uiState.update { it.copy(runwayToast = null) }
+        }
+    }
+
+    fun exportAndShareMonthlyPoster(onReadyToShare: (Uri) -> Unit) {
+        val st = _uiState.value
+        val season = st.currentSeason
+        val theme = st.currentCalendarTheme
+        val records = st.currentRecords
+        viewModelScope.launch {
+            showCalendarToast("이달의 엽서를 만들고 있어요...")
+            val uri = withContext(Dispatchers.IO) {
+                val poster = MonthlyPosterExporter.renderMonthlyPosterBitmap(
+                    context = getApplication(),
+                    season = season,
+                    theme = theme,
+                    records = records,
+                    selectedDay = st.selectedDay,
+                    stickerBorderEnabled = st.stickerBorderEnabled
+                )
+                try {
+                    repository.saveBitmapToGallery(
+                        poster,
+                        "EntrywayRunway_${st.currentMonthKey}_poster_${System.currentTimeMillis()}"
+                    )
+                } finally {
+                    if (!poster.isRecycled) poster.recycle()
+                }
+            }
+            if (uri != null) {
+                showCalendarToast("앨범에 저장했어요 · 바로 공유할 수 있어요")
+                onReadyToShare(uri)
+            } else {
+                showCalendarToast("월간 엽서 저장에 실패했어요")
+            }
         }
     }
 

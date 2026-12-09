@@ -1,6 +1,7 @@
 package com.entryway.runway.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -96,6 +97,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -148,6 +150,11 @@ private data class CalendarUiColors(
     val titleFont: FontFamily
 )
 
+private val StorybookHandFont = FontFamily(
+    Font(R.font.gaegu_regular, FontWeight.Normal),
+    Font(R.font.gaegu_bold, FontWeight.Bold)
+)
+
 private fun CalendarThemePalette.toUiColors(): CalendarUiColors = CalendarUiColors(
     bgTop = Color(bgTop),
     bgBottom = Color(bgBottom),
@@ -197,7 +204,8 @@ fun CalendarScreen(
     onOpenBrushEditor: (YearMonth, Int) -> Unit,
     onMinimizeBgCutout: () -> Unit,
     onRefreshCalendarWeather: () -> Unit = {},
-    onToggleStageCutoutStyle: (Int) -> Unit = {}
+    onToggleStageCutoutStyle: (Int) -> Unit = {},
+    onShareMonthlyPoster: ((Uri) -> Unit) -> Unit = {}
 ) {
     val context = LocalContext.current
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -222,6 +230,7 @@ fun CalendarScreen(
     var showUpdateSheet by remember { mutableStateOf(false) }
     var actionMenuDay by remember { mutableStateOf<Int?>(null) }
     var pendingPickDate by remember { mutableStateOf<LocalDate?>(null) }
+    var isParadePlaying by remember(season.yearMonth) { mutableStateOf(false) }
 
     val datePhotoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -254,6 +263,7 @@ fun CalendarScreen(
 
     var containerOriginWindow by remember { mutableStateOf(Offset.Zero) }
 
+    val paperCanvasId = rememberDrawableId("nb3_paper_canvas")
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -267,33 +277,33 @@ fun CalendarScreen(
                 containerOriginWindow = Offset(b.left, b.top)
             }
     ) {
-        // Subtle sunlit watercolor wash + botanical accent synchronized with active theme
+        if (paperCanvasId != 0) {
+            Image(
+                painter = painterResource(id = paperCanvasId),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(0.42f)
+            )
+        }
+        // Subtle sunlit watercolor wash synchronized with active theme
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.55f), Color.Transparent),
+                    colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.42f), Color.Transparent),
                     center = Offset(size.width * 0.14f, size.height * 0.08f),
                     radius = size.width * 0.72f
                 ),
                 center = Offset(size.width * 0.14f, size.height * 0.08f),
                 radius = size.width * 0.72f
             )
-            val vine = Path().apply {
-                moveTo(0f, size.height * 0.92f)
-                quadraticTo(size.width * 0.18f, size.height * 0.87f, size.width * 0.30f, size.height * 0.96f)
-            }
-            drawPath(
-                path = vine,
-                color = uiColors.accentPrimary.copy(alpha = 0.09f),
-                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-            )
         }
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .padding(top = 4.dp, bottom = 2.dp)
         ) {
-            // Top Entryway Artwall Stage (Composition-driven motion + synced frame)
             val selectedRec = records[state.selectedDay]
             val activeWeatherInfo = selectedRec?.takeIf { it.weatherKey != null }?.let {
                 LocationWeatherInfo(it.locationLabel, it.weatherKey, it.weatherLabel, it.tempC)
@@ -303,111 +313,206 @@ fun CalendarScreen(
                 WeatherType.SNOW -> "snow"
                 WeatherType.CLEAR, WeatherType.BLOSSOM -> "sun"
             }
-            SeasonalArtwallStage(
-                seasonBgName = season.bgDrawableName,
-                theme = theme,
-                uiColors = uiColors,
-                tilt = tilt,
-                weather = state.weatherType,
-                weatherKey = resolvedWeatherKey,
-                stageMode = state.stageMode,
-                selectedDay = state.selectedDay,
-                leadingEmpty = season.leadingEmpty,
-                records = records,
-                growthLineup = state.growthLineup(),
-                isStageCutoutStylized = state.isStageCutoutStylized,
-                isStylizingStageCutout = state.isStylizingStageCutout,
-                styledStageBitmap = state.styledStageBitmap,
-                onCycleWeather = onCycleWeather,
-                onSelectStageMode = onSetStageMode,
-                onStageLongPress = { day -> actionMenuDay = day },
-                onToggleStageCutoutStyle = onToggleStageCutoutStyle
-            )
 
-            // Month navigation & Settings button (clean row, zero clutter banner)
+            // Clean Hand-Lettered Top Header Bar (above frameless stage)
             val canStepPrev = season.yearMonth.isAfter(YearMonth.of(2026, 1))
             val canStepNext = season.yearMonth.isBefore(YearMonth.of(2030, 12))
+            val hasParadeLooks = records.size >= 2
+            val hasNewUpdate = state.updateState is UpdateUiState.Available ||
+                state.updateState is UpdateUiState.ReadyToInstall
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = uiColors.cardBase,
-                        border = BorderStroke(1.dp, uiColors.borderSubtle),
-                        modifier = Modifier
-                            .size(28.dp)
-                            .alpha(if (canStepPrev) 1f else 0.35f)
-                            .clickable(enabled = canStepPrev) { onStepSeason(-1) }
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "이전 달",
-                                tint = uiColors.inkPrimary,
-                                modifier = Modifier.size(18.dp)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "이전 달",
+                            tint = uiColors.inkSecondary,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .alpha(if (canStepPrev) 0.9f else 0.25f)
+                                .clickable(enabled = canStepPrev) {
+                                    isParadePlaying = false
+                                    onStepSeason(-1)
+                                }
+                                .padding(2.dp)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clickable { showMonthPicker = true }
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "${season.monthNum}월",
+                                fontFamily = StorybookHandFont,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = uiColors.inkPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = "${season.yearMonth.year}",
+                                fontFamily = StorybookHandFont,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = uiColors.inkSecondary,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.Transparent,
-                        modifier = Modifier.clickable { showMonthPicker = true }
-                    ) {
-                        Text(
-                            text = "${season.monthLabel} ▾",
-                            fontFamily = uiColors.titleFont,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = uiColors.inkPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "다음 달",
+                            tint = uiColors.inkSecondary,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .alpha(if (canStepNext) 0.9f else 0.25f)
+                                .clickable(enabled = canStepNext) {
+                                    isParadePlaying = false
+                                    onStepSeason(1)
+                                }
+                                .padding(2.dp)
                         )
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = uiColors.cardBase,
-                        border = BorderStroke(1.dp, uiColors.borderSubtle),
+                    Canvas(
                         modifier = Modifier
-                            .size(28.dp)
-                            .alpha(if (canStepNext) 1f else 0.35f)
-                            .clickable(enabled = canStepNext) { onStepSeason(1) }
+                            .padding(start = 26.dp)
+                            .width(74.dp)
+                            .height(6.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "다음 달",
-                                tint = uiColors.inkPrimary,
-                                modifier = Modifier.size(18.dp)
+                        val p = Path().apply {
+                            moveTo(0f, size.height * 0.55f)
+                            cubicTo(
+                                size.width * 0.32f, size.height * 1.05f,
+                                size.width * 0.68f, size.height * 0.05f,
+                                size.width, size.height * 0.55f
                             )
                         }
+                        drawPath(
+                            path = p,
+                            color = uiColors.accentSoft,
+                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
                     }
                 }
 
-                val hasNewUpdate = state.updateState is UpdateUiState.Available ||
-                    state.updateState is UpdateUiState.ReadyToInstall
-                Surface(
-                    shape = CircleShape,
-                    color = uiColors.cardBase,
-                    border = BorderStroke(1.dp, uiColors.borderSubtle),
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clickable { showUpdateSheet = true }
+                // Right: Borderless Parade, Poster Share, Settings buttons
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .alpha(if (hasParadeLooks) 1f else 0.35f)
+                            .semantics { contentDescription = if (isParadePlaying) "월간 퍼레이드 멈춤" else "월간 퍼레이드 재생" }
+                            .clickable(enabled = hasParadeLooks) {
+                                isParadePlaying = !isParadePlaying
+                            }
+                    ) {
+                        Canvas(modifier = Modifier.size(18.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            if (isParadePlaying) {
+                                drawLine(
+                                    color = uiColors.accentPrimary,
+                                    start = Offset(w * 0.32f, h * 0.22f),
+                                    end = Offset(w * 0.32f, h * 0.78f),
+                                    strokeWidth = 2.6.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                                drawLine(
+                                    color = uiColors.accentPrimary,
+                                    start = Offset(w * 0.68f, h * 0.22f),
+                                    end = Offset(w * 0.68f, h * 0.78f),
+                                    strokeWidth = 2.6.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            } else {
+                                val playPath = Path().apply {
+                                    moveTo(w * 0.26f, h * 0.16f)
+                                    lineTo(w * 0.84f, h * 0.50f)
+                                    lineTo(w * 0.26f, h * 0.84f)
+                                    close()
+                                }
+                                drawPath(
+                                    path = playPath,
+                                    color = uiColors.inkPrimary,
+                                    style = Stroke(width = 1.9.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .semantics { contentDescription = "이달의 엽서 공유" }
+                            .clickable {
+                                onShareMonthlyPoster { uri ->
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/png"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(shareIntent, "${season.monthNum}월 현관 런웨이 엽서 공유")
+                                    )
+                                }
+                            }
+                    ) {
+                        Canvas(modifier = Modifier.size(19.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            val trayPath = Path().apply {
+                                moveTo(w * 0.18f, h * 0.50f)
+                                lineTo(w * 0.18f, h * 0.86f)
+                                lineTo(w * 0.82f, h * 0.86f)
+                                lineTo(w * 0.82f, h * 0.50f)
+                            }
+                            drawPath(trayPath, color = uiColors.inkPrimary, style = stroke)
+                            drawLine(
+                                color = uiColors.inkPrimary,
+                                start = Offset(w * 0.50f, h * 0.64f),
+                                end = Offset(w * 0.50f, h * 0.14f),
+                                strokeWidth = 1.8.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            val arrowHead = Path().apply {
+                                moveTo(w * 0.30f, h * 0.33f)
+                                lineTo(w * 0.50f, h * 0.14f)
+                                lineTo(w * 0.70f, h * 0.33f)
+                            }
+                            drawPath(arrowHead, color = uiColors.inkPrimary, style = stroke)
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clickable { showUpdateSheet = true }
+                    ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_settings_gear),
                             contentDescription = "앱 정보 및 업데이트",
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                         if (hasNewUpdate) {
                             Box(
@@ -423,103 +528,139 @@ fun CalendarScreen(
                 }
             }
 
-            // Handcrafted Nano Banana 3 Artbook Calendar Board (Weekdays + 5/6-row Grid)
-            val calBoardId = rememberDrawableId("cal_board_storybook")
-            Box(
+            // Full-bleed Frameless Living Storybook Stage
+            SeasonalArtwallStage(
+                seasonBgName = season.bgDrawableName,
+                theme = theme,
+                uiColors = uiColors,
+                tilt = tilt,
+                weather = state.weatherType,
+                weatherKey = resolvedWeatherKey,
+                stageMode = state.stageMode,
+                selectedDay = state.selectedDay,
+                leadingEmpty = season.leadingEmpty,
+                records = records,
+                growthLineup = state.growthLineup(),
+                isStageCutoutStylized = state.isStageCutoutStylized,
+                isStylizingStageCutout = state.isStylizingStageCutout,
+                styledStageBitmap = state.styledStageBitmap,
+                isParadePlaying = isParadePlaying,
+                onStopParade = { isParadePlaying = false },
+                onCycleWeather = onCycleWeather,
+                onSelectStageMode = { mode ->
+                    isParadePlaying = false
+                    onSetStageMode(mode)
+                },
+                onStageLongPress = { day -> actionMenuDay = day },
+                onToggleStageCutoutStyle = onToggleStageCutoutStyle
+            )
+
+            // Frameless Open-Canvas Calendar Grid (Zero Outer Card & Zero Cell Borders)
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.5.dp, uiColors.stageFrame.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
-                    .background(uiColors.cardBase)
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
             ) {
-                if (calBoardId != 0) {
-                    Image(
-                        painter = painterResource(id = calBoardId),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    weekdays.forEachIndexed { index, label ->
+                        Text(
+                            text = label,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            fontFamily = StorybookHandFont,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = when (index) {
+                                0 -> uiColors.sundayColor
+                                6 -> uiColors.saturdayColor
+                                else -> uiColors.inkSecondary
+                            }
+                        )
+                    }
+                }
+
+                // Hand-drawn wavy watercolor divider line below weekdays
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .padding(horizontal = 2.dp)
+                ) {
+                    val segs = 10
+                    val segW = size.width / segs
+                    val wavePath = Path().apply {
+                        moveTo(0f, size.height * 0.5f)
+                        for (i in 0 until segs) {
+                            val x1 = segW * (i + 0.5f)
+                            val x2 = segW * (i + 1f)
+                            val cy = if (i % 2 == 0) size.height * 0.9f else size.height * 0.1f
+                            quadraticTo(x1, cy, x2, size.height * 0.5f)
+                        }
+                    }
+                    drawPath(
+                        path = wavePath,
+                        color = uiColors.accentSoft.copy(alpha = 0.85f),
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(uiColors.bgTop.copy(alpha = 0.24f))
+
+                Spacer(Modifier.height(2.dp))
+
+                val rowCount = ((season.leadingEmpty + season.daysInMonth + 6) / 7).coerceAtLeast(5)
+                val totalSlots = rowCount * 7
+                val miniPropNames = listOf(
+                    "prop_boots",
+                    "prop_plant",
+                    "prop_umbrella",
+                    "prop_cat",
+                    "prop_backpack",
+                    "prop_flowers"
                 )
+                val emptyPropMap = remember(season.yearMonth, season.leadingEmpty, season.daysInMonth) {
+                    val emptySlots = (0 until totalSlots).filter { s ->
+                        val d = s - season.leadingEmpty + 1
+                        d < 1 || d > season.daysInMonth
+                    }
+                    val chosenSlot = emptySlots.lastOrNull()
+                    if (chosenSlot != null) {
+                        val pick = (season.monthNum + chosenSlot) % miniPropNames.size
+                        mapOf(chosenSlot to miniPropNames[pick])
+                    } else emptyMap()
+                }
 
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 9.dp, vertical = 9.dp)
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    // Clean Planner Weekday Headers
-                    val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        weekdays.forEachIndexed { index, label ->
-                            Text(
-                                text = label,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Center,
-                                fontFamily = FontFamily.SansSerif,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp,
-                                color = when (index) {
-                                    0 -> uiColors.sundayColor
-                                    6 -> uiColors.saturdayColor
-                                    else -> uiColors.inkSecondary
-                                }
-                            )
-                        }
-                    }
-
-                    // Dynamic 5-or-6 row Calendar Grid on the real illustrated stationery page
-                    val rowCount = ((season.leadingEmpty + season.daysInMonth + 6) / 7).coerceAtLeast(5)
-                    val totalSlots = rowCount * 7
-                    val miniPropNames = listOf(
-                        "prop_boots",
-                        "prop_plant",
-                        "prop_umbrella",
-                        "prop_cat",
-                        "prop_backpack",
-                        "prop_flowers"
-                    )
-                    val emptyPropMap = remember(season.yearMonth, season.leadingEmpty, season.daysInMonth) {
-                        val emptySlots = (0 until totalSlots).filter { s ->
-                            val d = s - season.leadingEmpty + 1
-                            d < 1 || d > season.daysInMonth
-                        }
-                        val chosenSlots = buildList {
-                            emptySlots.firstOrNull()?.let { add(it) }
-                            emptySlots.lastOrNull { it !in this }?.let { add(it) }
-                            if (emptySlots.size >= 4) {
-                                emptySlots[emptySlots.size / 2].takeIf { it !in this }?.let { add(it) }
+                    for (rowIdx in 0 until rowCount) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            // Whisper-thin weekly runway ground line
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val lineY = size.height - 2.dp.toPx()
+                                drawLine(
+                                    color = uiColors.inkSecondary.copy(alpha = 0.16f),
+                                    start = Offset(4.dp.toPx(), lineY),
+                                    end = Offset(size.width - 4.dp.toPx(), lineY),
+                                    strokeWidth = 1.2.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
                             }
-                        }
-                        chosenSlots.mapIndexed { idx, slot ->
-                            val pick = (season.monthNum + idx * 2 + (slot % 3)) % miniPropNames.size
-                            slot to miniPropNames[pick]
-                        }.toMap()
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        for (rowIdx in 0 until rowCount) {
                             Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.Bottom
                             ) {
                                 for (colIdx in 0 until 7) {
@@ -535,18 +676,17 @@ fun CalendarScreen(
                                             contentAlignment = Alignment.BottomCenter
                                         ) {
                                             if (propId != 0) {
-                                                val propTiltDeg = if (slot % 2 == 0) -3.2f else 3.2f
                                                 Image(
                                                     painter = painterResource(id = propId),
                                                     contentDescription = "현관 미니 소품",
                                                     contentScale = ContentScale.Fit,
                                                     modifier = Modifier
-                                                        .fillMaxSize(0.84f)
-                                                        .padding(bottom = 1.dp)
+                                                        .fillMaxSize(0.76f)
+                                                        .padding(bottom = 2.dp)
                                                         .graphicsLayer {
-                                                            rotationZ = propTiltDeg
-                                                            translationX = tilt.x * 2.5.dp.toPx()
-                                                            translationY = tilt.y * 1.5.dp.toPx()
+                                                            rotationZ = -2.5f
+                                                            translationX = tilt.x * 2.2.dp.toPx()
+                                                            translationY = tilt.y * 1.4.dp.toPx()
                                                         }
                                                 )
                                             }
@@ -562,7 +702,9 @@ fun CalendarScreen(
                                         CalendarDayCell(
                                             day = day,
                                             isSunday = colIdx == 0,
+                                            isSaturday = colIdx == 6,
                                             record = record,
+                                            selectedWeatherInfo = if (isSelected && record == null) activeWeatherInfo else null,
                                             themeId = theme.id,
                                             uiColors = uiColors,
                                             tilt = tilt,
@@ -573,7 +715,10 @@ fun CalendarScreen(
                                             willSwap = isDropTarget && record != null,
                                             isProcessingBgCutout = isProcessingBgCutout,
                                             onBoundsUpdated = { rect -> cellBounds[day] = rect },
-                                            onTap = { onSelectDay(day) },
+                                            onTap = {
+                                                isParadePlaying = false
+                                                onSelectDay(day)
+                                            },
                                             onEmptyLongPress = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 actionMenuDay = day
@@ -1495,7 +1640,9 @@ fun CalendarScreen(
 private fun CalendarDayCell(
     day: Int,
     isSunday: Boolean,
+    isSaturday: Boolean,
     record: OutfitRecord?,
+    selectedWeatherInfo: LocationWeatherInfo?,
     themeId: String,
     uiColors: CalendarUiColors,
     tilt: Offset,
@@ -1516,45 +1663,30 @@ private fun CalendarDayCell(
 ) {
     var cellWindowTopLeft by remember { mutableStateOf(Offset.Zero) }
     val scale by animateFloatAsState(
-        targetValue = if (isJustLanded) 1.1f else 1f,
+        targetValue = if (isJustLanded) 1.09f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "cellLand"
     )
     val selectLift by animateFloatAsState(
-        targetValue = if (isSelected) 1.045f else 1f,
+        targetValue = if (isSelected) 1.035f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
         label = "cellLift"
     )
-    val stickerTiltDeg = if (record != null && !isSelected && !isDraggingSource && themeId != "pixel") {
-        ((day * 7) % 5 - 2) * 0.9f
-    } else 0f
-
-    val borderColor = when {
-        isDropTarget || isSelected || isDraggingSource || isProcessingBgCutout -> uiColors.accentPrimary
-        record != null -> uiColors.accentSoft.copy(alpha = 0.85f)
-        else -> uiColors.borderSubtle.copy(alpha = 0.44f)
+    val highlightWash = when {
+        isDropTarget || isProcessingBgCutout -> uiColors.accentSoft.copy(alpha = 0.45f)
+        isSelected -> uiColors.accentSoft.copy(alpha = 0.36f)
+        else -> Color.Transparent
     }
-    val bgColor = when {
-        isDropTarget || isSelected || isProcessingBgCutout -> uiColors.cardSelected.copy(alpha = 0.96f)
-        record != null -> uiColors.cardBase.copy(alpha = 0.94f)
-        else -> uiColors.cardBase.copy(alpha = 0.56f)
-    }
-    val cellShape = if (themeId == "pixel") RoundedCornerShape(5.dp) else RoundedCornerShape(10.dp)
-    val washiDrawableName = if (day % 2 == 0) "washi_tape_sage" else "washi_tape_plaid"
-    val washiId = if (record != null) rememberDrawableId(washiDrawableName) else 0
+    val cellShape = if (themeId == "pixel") RoundedCornerShape(6.dp) else RoundedCornerShape(14.dp)
 
     Box(
         modifier = modifier
             .graphicsLayer {
-                rotationZ = stickerTiltDeg
                 scaleX = selectLift
                 scaleY = selectLift
                 if (isSelected) {
-                    translationX = tilt.x * 2.4.dp.toPx()
-                    translationY = tilt.y * 1.5.dp.toPx()
-                    shadowElevation = 5.dp.toPx()
-                } else if (record != null) {
-                    shadowElevation = 1.8.dp.toPx()
+                    translationX = tilt.x * 2.2.dp.toPx()
+                    translationY = tilt.y * 1.4.dp.toPx()
                 }
             }
             .onGloballyPositioned { coords ->
@@ -1592,165 +1724,141 @@ private fun CalendarDayCell(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(cellShape)
-                .background(bgColor)
-                .border(
-                    width = if (isSelected || isDropTarget || isProcessingBgCutout) 1.7.dp else 0.85.dp,
-                    color = borderColor,
-                    shape = cellShape
-                )
+                .background(highlightWash)
                 .alpha(if (isDraggingSource) 0.35f else 1f)
-                .padding(horizontal = 3.dp, vertical = 3.dp)
+                .padding(horizontal = 2.dp, vertical = 2.dp)
         ) {
-            if (isSelected) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val sheenX = size.width * (0.5f + tilt.x * 0.35f)
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.34f),
-                        start = Offset(sheenX - 10f, 0f),
-                        end = Offset(sheenX + 14f, size.height),
-                        strokeWidth = 10.dp.toPx()
-                    )
-                }
-            }
-
-            // Crisp, planner-grade day numeral badge
-            when {
-                isSelected || isProcessingBgCutout -> {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = uiColors.accentPrimary,
-                        modifier = Modifier.align(Alignment.TopStart)
-                    ) {
-                        Text(
-                            text = day.toString(),
-                            fontFamily = FontFamily.SansSerif,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-                record != null -> {
-                    Surface(
-                        shape = RoundedCornerShape(5.dp),
-                        color = uiColors.cardBase.copy(alpha = 0.90f),
-                        border = BorderStroke(0.6.dp, uiColors.borderSubtle.copy(alpha = 0.48f)),
-                        modifier = Modifier.align(Alignment.TopStart)
-                    ) {
-                        Text(
-                            text = day.toString(),
-                            fontFamily = FontFamily.SansSerif,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isSunday) uiColors.sundayColor else uiColors.inkPrimary,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
-                        )
-                    }
-                }
-                else -> {
-                    Text(
-                        text = day.toString(),
-                        fontFamily = FontFamily.SansSerif,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isSunday) uiColors.sundayColor else uiColors.inkPrimary.copy(alpha = 0.78f),
-                        modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 1.dp)
-                    )
-                }
-            }
-        if (record != null && !isProcessingBgCutout && !isDropTarget) {
-            val cellWeatherIcon = rememberDrawableId(
-                when (record.weatherKey) {
-                    "sun" -> "ic_weather_sun"
-                    "cloud" -> "ic_weather_cloud"
-                    "rain" -> "ic_weather_rain"
-                    "snow" -> "ic_weather_snow"
-                    else -> null
-                }
+            // Hand-lettered day numeral with zero square border/box
+            Text(
+                text = day.toString(),
+                fontFamily = StorybookHandFont,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = when {
+                    isSelected -> uiColors.accentPrimary
+                    isSunday -> uiColors.sundayColor
+                    isSaturday -> uiColors.saturdayColor
+                    else -> uiColors.inkPrimary
+                },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 3.dp, top = 0.dp)
             )
-            if (cellWeatherIcon != 0) {
-                Image(
-                    painter = painterResource(cellWeatherIcon),
-                    contentDescription = record.weatherLabel,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 2.dp, end = 2.dp)
-                        .size(10.dp)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 3.dp, end = 3.dp)
-                        .size(4.5.dp)
-                        .clip(CircleShape)
-                        .background(uiColors.accentPrimary.copy(alpha = 0.78f))
-                )
-            }
-        }
 
-        if (isProcessingBgCutout) {
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_cutout_scissors),
-                    contentDescription = "누끼 중",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(20.dp)
+            if (record != null && !isProcessingBgCutout && !isDropTarget && record.weatherKey != null) {
+                val cellWeatherIcon = rememberDrawableId(
+                    when (record.weatherKey) {
+                        "sun" -> "ic_weather_sun"
+                        "cloud" -> "ic_weather_cloud"
+                        "rain" -> "ic_weather_rain"
+                        "snow" -> "ic_weather_snow"
+                        else -> null
+                    }
                 )
-                CircularProgressIndicator(
+                if (cellWeatherIcon != 0) {
+                    Image(
+                        painter = painterResource(cellWeatherIcon),
+                        contentDescription = record.weatherLabel,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 2.dp, end = 2.dp)
+                            .size(11.dp)
+                    )
+                }
+            }
+
+            if (isProcessingBgCutout) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_cutout_scissors),
+                        contentDescription = "누끼 중",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    CircularProgressIndicator(
+                        color = AppColors.Terracotta,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+
+            if (isDropTarget) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
                     color = AppColors.Terracotta,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(12.dp)
-                )
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Text(
+                        text = if (willSwap) "바꾸기" else "이동",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
             }
-        }
 
-        if (isDropTarget) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = AppColors.Terracotta,
-                modifier = Modifier.align(Alignment.TopEnd)
-            ) {
-                Text(
-                    text = if (willSwap) "바꾸기" else "이동",
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+            if (record != null) {
+                // Soft painted ground shadow right under feet on the weekly runway line
+                Canvas(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 1.dp)
+                        .fillMaxWidth(0.60f)
+                        .height(5.dp)
+                ) {
+                    drawOval(color = uiColors.inkPrimary.copy(alpha = 0.14f))
+                }
+                OutfitRecordVisual(
+                    record = record,
+                    contentDescription = "${day}일 코디",
+                    contentScale = if (record.saveType == SaveType.CUTOUT) ContentScale.Fit else ContentScale.Crop,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 2.dp)
+                        .fillMaxWidth(0.95f)
+                        .fillMaxHeight(0.86f * scale)
                 )
+            } else if (isSelected && selectedWeatherInfo?.tempC != null) {
+                val selWeatherIcon = rememberDrawableId(
+                    when (selectedWeatherInfo.weatherKey) {
+                        "sun" -> "ic_weather_sun"
+                        "cloud" -> "ic_weather_cloud"
+                        "rain" -> "ic_weather_rain"
+                        "snow" -> "ic_weather_snow"
+                        else -> "ic_weather_sun"
+                    }
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    if (selWeatherIcon != 0) {
+                        Image(
+                            painter = painterResource(selWeatherIcon),
+                            contentDescription = selectedWeatherInfo.weatherLabel,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Text(
+                        text = "${selectedWeatherInfo.tempC}°",
+                        fontFamily = StorybookHandFont,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = uiColors.inkSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
-        }
-
-        if (record != null) {
-            OutfitRecordVisual(
-                record = record,
-                contentDescription = "${day}일 코디",
-                contentScale = if (record.saveType == SaveType.CUTOUT) ContentScale.Fit else ContentScale.Crop,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(0.92f)
-                    .fillMaxHeight(0.8f * scale)
-            )
-        }
-        }
-        if (washiId != 0) {
-            val tapeAngle = if (day % 2 == 0) -3f else 3f
-            Image(
-                painter = painterResource(id = washiId),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = (-2).dp)
-                    .width(24.dp)
-                    .height(7.dp)
-                    .graphicsLayer { rotationZ = tapeAngle }
-            )
         }
     }
 }
@@ -1772,6 +1880,8 @@ private fun SeasonalArtwallStage(
     isStageCutoutStylized: Boolean,
     isStylizingStageCutout: Boolean,
     styledStageBitmap: Bitmap?,
+    isParadePlaying: Boolean,
+    onStopParade: () -> Unit,
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
     onStageLongPress: (Int) -> Unit,
@@ -1782,17 +1892,33 @@ private fun SeasonalArtwallStage(
     val activeBgName = theme.drawableName ?: seasonBgName
     val bgRes = rememberDrawableId(activeBgName)
     val sortedKeys = remember(records) { records.keys.sorted() }
-    val heroRecord = records[selectedDay]
 
-    // Composition-metadata-driven choreography for single hero record
+    var paradeDay by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(isParadePlaying, sortedKeys) {
+        if (isParadePlaying && sortedKeys.isNotEmpty()) {
+            var idx = sortedKeys.indexOf(selectedDay).takeIf { it >= 0 } ?: 0
+            while (true) {
+                paradeDay = sortedKeys[idx % sortedKeys.size]
+                delay(1650L)
+                idx = (idx + 1) % sortedKeys.size
+            }
+        } else {
+            paradeDay = null
+        }
+    }
+
+    val activeDay = if (isParadePlaying && paradeDay != null) paradeDay!! else selectedDay
+    val heroRecord = records[activeDay]
+
+    // Composition-metadata-driven choreography for single hero or monthly parade record
     var replayNonce by remember { mutableIntStateOf(0) }
     val meta = theme.composition
     val motionAnim = remember(theme.id) { Animatable(0f) }
-    val shouldChoreograph = stageMode == StageViewMode.SINGLE && heroRecord != null
+    val shouldChoreograph = (isParadePlaying || stageMode == StageViewMode.SINGLE) && heroRecord != null
 
     LaunchedEffect(
         shouldChoreograph,
-        selectedDay,
+        activeDay,
         heroRecord?.cutoutPath,
         heroRecord?.originalPath,
         theme.id,
@@ -1821,24 +1947,20 @@ private fun SeasonalArtwallStage(
 
     val parallaxShiftXPx = with(density) { (-(curXFrac - 0.5f) * 2.1f * meta.parallaxShiftDp - tilt.x * 10f).dp.toPx() }
     val parallaxShiftYPx = with(density) { ((0.90f - curYFrac) * 1.4f * meta.parallaxShiftDp - tilt.y * 6f).dp.toPx() }
-    val bgZoom = 1.09f + (meta.parallaxZoom - 1f) * t
+    val bgZoom = 1.07f + (meta.parallaxZoom - 1f) * t
     val rackBlurDp = lerpFloat(meta.rackFocusStartBlurDp, meta.rackFocusEndBlurDp, t)
-    val fgFrameName = when (theme.id) {
-        "ghibli", "gouache", "hanok", "clay", "doodle" -> "fg_storybook_frame"
-        else -> "fg_editorial_frame"
-    }
-    val fgRes = rememberDrawableId(fgFrameName)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9.4f)
-            .clip(RoundedCornerShape(18.dp))
-            .border(2.dp, uiColors.stageFrame, RoundedCornerShape(18.dp))
-            .background(uiColors.bgBottom)
+            .aspectRatio(16f / 9.2f)
+            .clip(RoundedCornerShape(0.dp))
+            .background(uiColors.bgTop)
             .combinedClickable(
                 onClick = {
-                    if (shouldChoreograph) {
+                    if (isParadePlaying) {
+                        onStopParade()
+                    } else if (shouldChoreograph) {
                         onToggleStageCutoutStyle(bgRes)
                         replayNonce++
                     } else {
@@ -1847,7 +1969,7 @@ private fun SeasonalArtwallStage(
                 },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onStageLongPress(selectedDay)
+                    onStageLongPress(activeDay)
                 }
             )
     ) {
@@ -1879,22 +2001,66 @@ private fun SeasonalArtwallStage(
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.16f), Color.Transparent),
+                        colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.14f), Color.Transparent),
                         center = Offset(120f, 60f),
                         radius = 750f
                     )
                 )
         )
 
-        // Layer 2 (Mid): Character Floor Stage behind foreground doorway/foliage
+        // Seamless vertical paper-fade overlays so top illustration melts invisibly into the sketchbook canvas
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.11f)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(uiColors.bgTop.copy(alpha = 0.85f), Color.Transparent)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.28f)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            uiColors.bgTop.copy(alpha = 0.72f),
+                            uiColors.bgTop
+                        )
+                    )
+                )
+        )
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .align(Alignment.BottomCenter)
+        ) {
+            val horizon = Path().apply {
+                moveTo(18.dp.toPx(), size.height * 0.68f)
+                quadraticTo(size.width * 0.5f, size.height * 0.14f, size.width - 18.dp.toPx(), size.height * 0.72f)
+            }
+            drawPath(
+                path = horizon,
+                color = uiColors.inkSecondary.copy(alpha = 0.22f),
+                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // Layer 2 (Mid): Character Floor Stage
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 10.dp, end = 10.dp, top = 20.dp, bottom = 4.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 6.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
-            when (stageMode) {
-                StageViewMode.SINGLE -> {
+            when {
+                isParadePlaying || stageMode == StageViewMode.SINGLE -> {
                     if (heroRecord != null) {
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxSize(),
@@ -1906,18 +2072,19 @@ private fun SeasonalArtwallStage(
                             val dollTiltYPx = with(density) { (tilt.y * 2.0f).dp.toPx() }
                             PaperDollStand(
                                 record = heroRecord,
-                                contentDescription = "오늘의 코디",
-                                landingKey = "${selectedDay}_${heroRecord.cutoutPath ?: heroRecord.originalPath}_${theme.id}",
-                                interactivePoke = true,
+                                contentDescription = "${activeDay}일 코디",
+                                landingKey = "${activeDay}_${heroRecord.cutoutPath ?: heroRecord.originalPath}_${theme.id}",
+                                catwalkActive = isParadePlaying,
+                                interactivePoke = !isParadePlaying,
                                 useEntranceDrop = false,
                                 shadowColor = Color(meta.shadowColorArgb),
                                 shadowOffsetXDp = meta.lightDirX * 8f * curScale - tilt.x * 5f,
                                 shadowScale = curScale,
                                 extraTiltDeg = stopMotionTilt,
-                                overrideBitmap = if (isStageCutoutStylized) styledStageBitmap else null,
+                                overrideBitmap = if (!isParadePlaying && isStageCutoutStylized) styledStageBitmap else null,
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onStageLongPress(selectedDay)
+                                    onStageLongPress(activeDay)
                                 },
                                 modifier = Modifier
                                     .fillMaxHeight(0.86f)
@@ -1932,7 +2099,7 @@ private fun SeasonalArtwallStage(
                         }
                     }
                 }
-                StageViewMode.GROUP -> {
+                stageMode == StageViewMode.GROUP -> {
                     val slotIdx = selectedDay + leadingEmpty - 1
                     val weekIdx = slotIdx / 7
                     val weekStart = weekIdx * 7 - leadingEmpty + 1
@@ -1973,7 +2140,7 @@ private fun SeasonalArtwallStage(
                         }
                     }
                 }
-                StageViewMode.GROWTH -> {
+                else -> {
                     if (growthLineup.isEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -2028,24 +2195,7 @@ private fun SeasonalArtwallStage(
             }
         }
 
-        // Layer 3 (Near Foreground): Nano Banana 3 transparent doorframe/ivy/curtain vignette IN FRONT OF cutout!
-        if (fgRes != 0) {
-            Image(
-                painter = painterResource(id = fgRes),
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.09f
-                        scaleY = 1.09f
-                        translationX = tilt.x * 16.dp.toPx()
-                        translationY = tilt.y * 9.dp.toPx()
-                    }
-            )
-        }
-
-        // Layer 4 (Atmosphere): Weather particles drifting across entire pop-up diorama
+        // Layer 4 (Atmosphere): Weather particles drifting across entire frameless stage
         WeatherParticleCanvas(
             weatherKey = weatherKey,
             weather = weather,
@@ -2053,12 +2203,32 @@ private fun SeasonalArtwallStage(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = tilt.x * 19.dp.toPx()
-                    translationY = tilt.y * 10.dp.toPx()
+                    translationX = tilt.x * 16.dp.toPx()
+                    translationY = tilt.y * 9.dp.toPx()
                 }
         )
 
-        // Layer 5: Minimal top-corner weather & mode icons
+        // Parade Day Tag pill while playing monthly parade
+        if (isParadePlaying && paradeDay != null) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = uiColors.bgTop.copy(alpha = 0.88f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+            ) {
+                Text(
+                    text = "${paradeDay}일 런웨이",
+                    fontFamily = StorybookHandFont,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = uiColors.accentPrimary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        // Layer 5: Minimal top-corner weather & airy mode icons
         StageWeatherThemeIcon(
             weatherKey = weatherKey,
             themeId = theme.id,
@@ -2066,19 +2236,18 @@ private fun SeasonalArtwallStage(
             inkColor = uiColors.inkPrimary,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(10.dp)
-                .size(28.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .size(26.dp)
                 .semantics { contentDescription = "선택 날짜 날씨" }
                 .clickable { onCycleWeather() }
         )
 
         Surface(
             shape = RoundedCornerShape(999.dp),
-            color = uiColors.cardBase.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, uiColors.borderSubtle),
+            color = uiColors.bgTop.copy(alpha = 0.78f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(8.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Row(
                 modifier = Modifier.padding(3.dp),
@@ -2086,7 +2255,7 @@ private fun SeasonalArtwallStage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StageViewMode.entries.forEach { mode ->
-                    val active = mode == stageMode
+                    val active = !isParadePlaying && mode == stageMode
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = if (active) uiColors.accentPrimary else Color.Transparent,

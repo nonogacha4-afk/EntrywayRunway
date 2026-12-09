@@ -59,6 +59,47 @@ data class CalendarThemeSpec(
 
 val CalendarThemeCatalog: List<CalendarThemeSpec> = listOf(
     CalendarThemeSpec(
+        id = "nb3_storybook",
+        name = "나노바나나 동화책",
+        subtitle = "무경계 수채화 언덕 위 매일의 현관 산책",
+        drawableName = "nb3_storybook_hill_banner",
+        previewDrawableName = "nb3_storybook_hill_banner",
+        composition = StageCompositionMeta(
+            compositionTag = "동화책 오솔길",
+            startXFrac = 0.34f,
+            startYFrac = 0.90f,
+            startScale = 0.86f,
+            endXFrac = 0.50f,
+            endYFrac = 0.92f,
+            endScale = 1.00f,
+            durationMs = 1260,
+            cadence = MotionCadence.CINEMATIC_SMOOTH,
+            lightDirX = 0.38f,
+            shadowColorArgb = 0xFF4A3B2E,
+            parallaxShiftDp = 11f,
+            parallaxZoom = 1.05f,
+            rackFocusStartBlurDp = 1.1f,
+            rackFocusEndBlurDp = 0f
+        ),
+        palette = CalendarThemePalette(
+            bgTop = 0xFFFFFDF8,
+            bgBottom = 0xFFFBF7EE,
+            cardBase = 0xFFFFFDF8,
+            cardRecorded = 0xFFFFF8E6,
+            cardSelected = 0xFFFFE58F,
+            accentPrimary = 0xFFD97B54,
+            accentSoft = 0xFFFFE58F,
+            borderSubtle = 0xFFE6DEC9,
+            stageFrame = 0xFFD9CDB8,
+            inkPrimary = 0xFF3B332B,
+            inkSecondary = 0xFF75685A,
+            sundayColor = 0xFFC75B46,
+            saturdayColor = 0xFF4D748E,
+            sunbeamTint = 0xFFFFF5D1,
+            useSerifTypography = true
+        )
+    ),
+    CalendarThemeSpec(
         id = "ghibli",
         name = "지브리 수채화",
         subtitle = "계절마다 바뀌는 햇살 나무 툇마루",
