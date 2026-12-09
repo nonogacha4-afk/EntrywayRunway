@@ -530,21 +530,24 @@ fun CalendarScreen(
 
             // Full-bleed Frameless Living Storybook Stage
             SeasonalArtwallStage(
-                seasonBgName = season.bgDrawableName,
-                theme = theme,
-                uiColors = uiColors,
-                tilt = tilt,
-                weather = state.weatherType,
-                weatherKey = resolvedWeatherKey,
-                stageMode = state.stageMode,
-                selectedDay = state.selectedDay,
-                leadingEmpty = season.leadingEmpty,
-                records = records,
-                growthLineup = state.growthLineup(),
-                isStageCutoutStylized = state.isStageCutoutStylized,
-                isStylizingStageCutout = state.isStylizingStageCutout,
-                styledStageBitmap = state.styledStageBitmap,
-                isParadePlaying = isParadePlaying,
+                params = ArtwallStageParams(
+                    seasonBgName = season.bgDrawableName,
+                    theme = theme,
+                    uiColors = uiColors,
+                    tiltX = tilt.x,
+                    tiltY = tilt.y,
+                    weather = state.weatherType,
+                    weatherKey = resolvedWeatherKey,
+                    stageMode = state.stageMode,
+                    selectedDay = state.selectedDay,
+                    leadingEmpty = season.leadingEmpty,
+                    records = records,
+                    growthLineup = state.growthLineup(),
+                    isStageCutoutStylized = state.isStageCutoutStylized,
+                    isStylizingStageCutout = state.isStylizingStageCutout,
+                    styledStageBitmap = state.styledStageBitmap,
+                    isParadePlaying = isParadePlaying
+                ),
                 onStopParade = { isParadePlaying = false },
                 onCycleWeather = onCycleWeather,
                 onSelectStageMode = { mode ->
@@ -700,20 +703,23 @@ fun CalendarScreen(
                                         val isProcessingBgCutout = state.bgCutoutMonthKey == state.currentMonthKey && state.bgCutoutDay == day
 
                                         CalendarDayCell(
-                                            day = day,
-                                            isSunday = colIdx == 0,
-                                            isSaturday = colIdx == 6,
-                                            record = record,
-                                            selectedWeatherInfo = if (isSelected && record == null) activeWeatherInfo else null,
-                                            themeId = theme.id,
-                                            uiColors = uiColors,
-                                            tilt = tilt,
-                                            isSelected = isSelected,
-                                            isJustLanded = isJustLanded,
-                                            isDraggingSource = isDraggingSource,
-                                            isDropTarget = isDropTarget,
-                                            willSwap = isDropTarget && record != null,
-                                            isProcessingBgCutout = isProcessingBgCutout,
+                                            params = DayCellParams(
+                                                day = day,
+                                                isSunday = colIdx == 0,
+                                                isSaturday = colIdx == 6,
+                                                record = record,
+                                                selectedWeatherInfo = if (isSelected && record == null) activeWeatherInfo else null,
+                                                themeId = theme.id,
+                                                uiColors = uiColors,
+                                                tiltX = tilt.x,
+                                                tiltY = tilt.y,
+                                                isSelected = isSelected,
+                                                isJustLanded = isJustLanded,
+                                                isDraggingSource = isDraggingSource,
+                                                isDropTarget = isDropTarget,
+                                                willSwap = isDropTarget && record != null,
+                                                isProcessingBgCutout = isProcessingBgCutout
+                                            ),
                                             onBoundsUpdated = { rect -> cellBounds[day] = rect },
                                             onTap = {
                                                 isParadePlaying = false
@@ -1636,22 +1642,27 @@ fun CalendarScreen(
     }
 }
 
+private data class DayCellParams(
+    val day: Int,
+    val isSunday: Boolean,
+    val isSaturday: Boolean,
+    val record: OutfitRecord?,
+    val selectedWeatherInfo: LocationWeatherInfo?,
+    val themeId: String,
+    val uiColors: CalendarUiColors,
+    val tiltX: Float,
+    val tiltY: Float,
+    val isSelected: Boolean,
+    val isJustLanded: Boolean,
+    val isDraggingSource: Boolean,
+    val isDropTarget: Boolean,
+    val willSwap: Boolean,
+    val isProcessingBgCutout: Boolean
+)
+
 @Composable
 private fun CalendarDayCell(
-    day: Int,
-    isSunday: Boolean,
-    isSaturday: Boolean,
-    record: OutfitRecord?,
-    selectedWeatherInfo: LocationWeatherInfo?,
-    themeId: String,
-    uiColors: CalendarUiColors,
-    tilt: Offset,
-    isSelected: Boolean,
-    isJustLanded: Boolean,
-    isDraggingSource: Boolean,
-    isDropTarget: Boolean,
-    willSwap: Boolean,
-    isProcessingBgCutout: Boolean,
+    params: DayCellParams,
     onBoundsUpdated: (Rect) -> Unit,
     onTap: () -> Unit,
     onEmptyLongPress: () -> Unit,
@@ -1661,6 +1672,21 @@ private fun CalendarDayCell(
     onDragCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val day = params.day
+    val isSunday = params.isSunday
+    val isSaturday = params.isSaturday
+    val record = params.record
+    val selectedWeatherInfo = params.selectedWeatherInfo
+    val themeId = params.themeId
+    val uiColors = params.uiColors
+    val tiltX = params.tiltX
+    val tiltY = params.tiltY
+    val isSelected = params.isSelected
+    val isJustLanded = params.isJustLanded
+    val isDraggingSource = params.isDraggingSource
+    val isDropTarget = params.isDropTarget
+    val willSwap = params.willSwap
+    val isProcessingBgCutout = params.isProcessingBgCutout
     var cellWindowTopLeft by remember { mutableStateOf(Offset.Zero) }
     val scale by animateFloatAsState(
         targetValue = if (isJustLanded) 1.09f else 1f,
@@ -1685,8 +1711,8 @@ private fun CalendarDayCell(
                 scaleX = selectLift
                 scaleY = selectLift
                 if (isSelected) {
-                    translationX = tilt.x * 2.2.dp.toPx()
-                    translationY = tilt.y * 1.4.dp.toPx()
+                    translationX = tiltX * 2.2.dp.toPx()
+                    translationY = tiltY * 1.4.dp.toPx()
                 }
             }
             .onGloballyPositioned { coords ->
@@ -1822,7 +1848,7 @@ private fun CalendarDayCell(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 2.dp)
                         .fillMaxWidth(0.95f)
-                        .fillMaxHeight(0.86f * scale)
+                        .fillMaxHeight((0.86f * scale).coerceIn(0.1f, 1.0f))
                 )
             } else if (isSelected && selectedWeatherInfo?.tempC != null) {
                 val selWeatherIcon = rememberDrawableId(
@@ -1863,30 +1889,50 @@ private fun CalendarDayCell(
     }
 }
 
+private data class ArtwallStageParams(
+    val seasonBgName: String,
+    val theme: CalendarThemeSpec,
+    val uiColors: CalendarUiColors,
+    val tiltX: Float,
+    val tiltY: Float,
+    val weather: WeatherType,
+    val weatherKey: String,
+    val stageMode: StageViewMode,
+    val selectedDay: Int,
+    val leadingEmpty: Int,
+    val records: Map<Int, OutfitRecord>,
+    val growthLineup: List<Pair<String, OutfitRecord>>,
+    val isStageCutoutStylized: Boolean,
+    val isStylizingStageCutout: Boolean,
+    val styledStageBitmap: Bitmap?,
+    val isParadePlaying: Boolean
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SeasonalArtwallStage(
-    seasonBgName: String,
-    theme: CalendarThemeSpec,
-    uiColors: CalendarUiColors,
-    tilt: Offset,
-    weather: WeatherType,
-    weatherKey: String,
-    stageMode: StageViewMode,
-    selectedDay: Int,
-    leadingEmpty: Int,
-    records: Map<Int, OutfitRecord>,
-    growthLineup: List<Pair<String, OutfitRecord>>,
-    isStageCutoutStylized: Boolean,
-    isStylizingStageCutout: Boolean,
-    styledStageBitmap: Bitmap?,
-    isParadePlaying: Boolean,
+    params: ArtwallStageParams,
     onStopParade: () -> Unit,
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
     onStageLongPress: (Int) -> Unit,
     onToggleStageCutoutStyle: (Int) -> Unit
 ) {
+    val seasonBgName = params.seasonBgName
+    val theme = params.theme
+    val uiColors = params.uiColors
+    val tilt = Offset(params.tiltX, params.tiltY)
+    val weather = params.weather
+    val weatherKey = params.weatherKey
+    val stageMode = params.stageMode
+    val selectedDay = params.selectedDay
+    val leadingEmpty = params.leadingEmpty
+    val records = params.records
+    val growthLineup = params.growthLineup
+    val isStageCutoutStylized = params.isStageCutoutStylized
+    val isStylizingStageCutout = params.isStylizingStageCutout
+    val styledStageBitmap = params.styledStageBitmap
+    val isParadePlaying = params.isParadePlaying
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val activeBgName = theme.drawableName ?: seasonBgName
