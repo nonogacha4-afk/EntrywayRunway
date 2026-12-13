@@ -107,6 +107,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -2586,158 +2588,183 @@ private fun SeasonalArtwallStage(
                 label = "sky_atmos_tint"
             )
 
-            if (mp != null) {
-                // Unified Multiplane Diorama: shared baseScale & translationY prevent seam separation/overlap
-                if (mpL0Id != 0) {
-                    Image(
-                        painter = painterResource(id = mpL0Id),
-                        contentDescription = "${theme.name} 원경 하늘",
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.Center,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .requiredSize(panoSize)
-                            .graphicsLayer {
-                                scaleX = baseScale
-                                scaleY = baseScale
-                                translationX = panBasePx * 0.72f + skyDriftDp.dp.toPx()
-                                translationY = centerShiftY
-                            }
-                    )
-                    if (skyAtmosTint.alpha > 0.005f) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(skyAtmosTint)
-                        )
-                    }
-                }
-                // L0.5: Dedicated Weather Sky Object (Sun / Cloudy / Rain / Snow) between Sky and Hills
-                val activeSkyObjId = when (weatherKey) {
-                    "cloud" -> mpSkyCloudId
-                    "rain" -> mpSkyRainId
-                    "snow" -> mpSkySnowId
-                    else -> mpSkySunId
-                }
-                if (activeSkyObjId != 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .requiredSize(panoSize)
-                            .graphicsLayer {
-                                scaleX = baseScale
-                                scaleY = baseScale
-                                translationX = panBasePx * 0.80f
-                                translationY = centerShiftY
-                            }
-                    ) {
-                        AnimatedContent(
-                            targetState = weatherKey,
-                            transitionSpec = {
-                                fadeIn(animationSpec = tween(380)) togetherWith fadeOut(animationSpec = tween(320))
-                            },
-                            modifier = Modifier
-                                .align(BiasAlignment(-0.36f, -0.46f))
-                                .size(panoSize * 0.25f),
-                            label = "weather_sky_object"
-                        ) { targetWeather ->
-                            val skyResId = when (targetWeather) {
-                                "cloud" -> mpSkyCloudId
-                                "rain" -> mpSkyRainId
-                                "snow" -> mpSkySnowId
-                                else -> mpSkySunId
-                            }
-                            if (skyResId != 0) {
-                                Image(
-                                    painter = painterResource(id = skyResId),
-                                    contentDescription = "날씨 하늘 오브젝트",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            when (targetWeather) {
-                                                "sun" -> {
-                                                    scaleX = sunPulseScale
-                                                    scaleY = sunPulseScale
-                                                    rotationZ = sunGentleRot
-                                                }
-                                                "cloud" -> {
-                                                    translationX = cloudDriftDp.dp.toPx()
-                                                }
-                                                "rain" -> {
-                                                    translationY = weatherBobDp.dp.toPx() * 0.8f
-                                                }
-                                                "snow" -> {
-                                                    translationY = weatherBobDp.dp.toPx()
-                                                }
-                                            }
-                                        }
-                                )
-                            }
-                        }
-                    }
-                }
-                if (mpL1Id != 0) {
-                    val hillsBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.blur(0.4.dp)
-                    } else {
-                        Modifier
-                    }
-                    Image(
-                        painter = painterResource(id = mpL1Id),
-                        contentDescription = "${theme.name} 중원경 언덕",
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.Center,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .requiredSize(panoSize)
-                            .then(hillsBlurMod)
-                            .graphicsLayer {
-                                scaleX = baseScale
-                                scaleY = baseScale
-                                translationX = panBasePx * 0.86f
-                                translationY = centerShiftY
-                            }
-                    )
-                }
-                if (mpL2Id != 0) {
-                    Image(
-                        painter = painterResource(id = mpL2Id),
-                        contentDescription = "${theme.name} 중경 오솔길",
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.Center,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .requiredSize(panoSize)
-                            .graphicsLayer {
-                                scaleX = baseScale
-                                scaleY = baseScale
-                                translationX = panBasePx * 1.00f
-                                translationY = centerShiftY
-                            }
-                    )
-                }
-            } else if (bgRes != 0) {
-            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && rackBlurDp > 0.05f && shouldChoreograph) {
-                Modifier.blur(rackBlurDp.dp)
+            val stageCollapseBlurDp by animateFloatAsState(
+                targetValue = if (params.isExpanded) 0f else 8.5f,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                label = "stage_collapse_blur_dp"
+            )
+            val bgCollapseBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && stageCollapseBlurDp > 0.1f) {
+                Modifier.blur(stageCollapseBlurDp.dp)
             } else {
                 Modifier
             }
-            Image(
-                painter = painterResource(id = bgRes),
-                contentDescription = "${theme.name} 현관 무대",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(blurModifier)
-                    .graphicsLayer {
-                        scaleX = bgZoom
-                        scaleY = bgZoom
-                        translationX = parallaxShiftXPx
-                        translationY = parallaxShiftYPx
+
+            if (mp != null) {
+                // Unified Multiplane Diorama: shared baseScale & translationY prevent seam separation/overlap
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(bgCollapseBlurMod)
+                ) {
+                    if (mpL0Id != 0) {
+                        Image(
+                            painter = painterResource(id = mpL0Id),
+                            contentDescription = "${theme.name} 원경 하늘",
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .requiredSize(panoSize)
+                                .graphicsLayer {
+                                    scaleX = baseScale
+                                    scaleY = baseScale
+                                    translationX = panBasePx * 0.72f + skyDriftDp.dp.toPx()
+                                    translationY = centerShiftY
+                                }
+                        )
+                        if (skyAtmosTint.alpha > 0.005f) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(skyAtmosTint)
+                            )
+                        }
                     }
-            )
-        }
+                    // L0.5: Dedicated Weather Sky Object (Sun / Cloudy / Rain / Snow) between Sky and Hills
+                    val activeSkyObjId = when (weatherKey) {
+                        "cloud" -> mpSkyCloudId
+                        "rain" -> mpSkyRainId
+                        "snow" -> mpSkySnowId
+                        else -> mpSkySunId
+                    }
+                    if (activeSkyObjId != 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .requiredSize(panoSize)
+                                .graphicsLayer {
+                                    scaleX = baseScale
+                                    scaleY = baseScale
+                                    translationX = panBasePx * 0.80f
+                                    translationY = centerShiftY
+                                }
+                        ) {
+                            AnimatedContent(
+                                targetState = weatherKey,
+                                transitionSpec = {
+                                    fadeIn(animationSpec = tween(380)) togetherWith fadeOut(animationSpec = tween(320))
+                                },
+                                modifier = Modifier
+                                    .align(BiasAlignment(-0.36f, -0.46f))
+                                    .size(panoSize * 0.25f),
+                                label = "weather_sky_object"
+                            ) { targetWeather ->
+                                val skyResId = when (targetWeather) {
+                                    "cloud" -> mpSkyCloudId
+                                    "rain" -> mpSkyRainId
+                                    "snow" -> mpSkySnowId
+                                    else -> mpSkySunId
+                                }
+                                if (skyResId != 0) {
+                                    Image(
+                                        painter = painterResource(id = skyResId),
+                                        contentDescription = "날씨 하늘 오브젝트",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                when (targetWeather) {
+                                                    "sun" -> {
+                                                        scaleX = sunPulseScale
+                                                        scaleY = sunPulseScale
+                                                        rotationZ = sunGentleRot
+                                                    }
+                                                    "cloud" -> {
+                                                        translationX = cloudDriftDp.dp.toPx()
+                                                    }
+                                                    "rain" -> {
+                                                        translationY = weatherBobDp.dp.toPx() * 0.8f
+                                                    }
+                                                    "snow" -> {
+                                                        translationY = weatherBobDp.dp.toPx()
+                                                    }
+                                                }
+                                            }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (mpL1Id != 0) {
+                        val hillsBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && params.expandProgress > 0.5f) {
+                            Modifier.blur(0.4.dp)
+                        } else {
+                            Modifier
+                        }
+                        Image(
+                            painter = painterResource(id = mpL1Id),
+                            contentDescription = "${theme.name} 중원경 언덕",
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .requiredSize(panoSize)
+                                .then(hillsBlurMod)
+                                .graphicsLayer {
+                                    scaleX = baseScale
+                                    scaleY = baseScale
+                                    translationX = panBasePx * 0.86f
+                                    translationY = centerShiftY
+                                }
+                        )
+                    }
+                    if (mpL2Id != 0) {
+                        Image(
+                            painter = painterResource(id = mpL2Id),
+                            contentDescription = "${theme.name} 중경 오솔길",
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .requiredSize(panoSize)
+                                .graphicsLayer {
+                                    scaleX = baseScale
+                                    scaleY = baseScale
+                                    translationX = panBasePx * 1.00f
+                                    translationY = centerShiftY
+                                }
+                        )
+                    }
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && stageCollapseBlurDp > 0.1f) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(uiColors.bgTop.copy(alpha = (stageCollapseBlurDp / 8.5f) * 0.22f))
+                        )
+                    }
+                }
+            } else if (bgRes != 0) {
+                val effectiveBgBlurDp = maxOf(if (shouldChoreograph) rackBlurDp else 0f, stageCollapseBlurDp)
+                val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBgBlurDp > 0.1f) {
+                    Modifier.blur(effectiveBgBlurDp.dp)
+                } else {
+                    Modifier
+                }
+                Image(
+                    painter = painterResource(id = bgRes),
+                    contentDescription = "${theme.name} 현관 무대",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(blurModifier)
+                        .graphicsLayer {
+                            scaleX = bgZoom
+                            scaleY = bgZoom
+                            translationX = parallaxShiftXPx
+                            translationY = parallaxShiftYPx
+                        }
+                )
+            }
 
         // Seamless vertical paper-fade overlays so top illustration melts invisibly into the sketchbook canvas
         Box(
@@ -2933,9 +2960,19 @@ private fun SeasonalArtwallStage(
         }
 
         // Layer 4 (Multiplane Near Foreground Arch IN FRONT OF Hero): single clean pass (no shadow ghost / rotation overlap)
+        // Lower bottom grass/foliage smoothly in multi-character mode (GROUP / GROWTH) while keeping top branches anchored
+        val isMultiCharacterMode = !isParadePlaying &&
+            (stageMode == StageViewMode.GROUP || stageMode == StageViewMode.GROWTH)
+        val l4GrassDropFraction by animateFloatAsState(
+            targetValue = if (isMultiCharacterMode) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+            label = "l4_grass_drop_fraction"
+        )
+        val l4GrassDropPx = panoPx * 0.18f * l4GrassDropFraction
         if (mp != null && mpL4Id != 0) {
+            val fgEffectiveBlurDp = 0.6f + stageCollapseBlurDp * 0.75f
             val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(0.6.dp)
+                Modifier.blur(fgEffectiveBlurDp.dp)
             } else {
                 Modifier
             }
@@ -2953,6 +2990,21 @@ private fun SeasonalArtwallStage(
                         scaleY = baseScale
                         translationX = panBasePx * 1.12f + fgSwayDxDp.dp.toPx()
                         translationY = centerShiftY
+                    }
+                    .drawWithContent {
+                        if (l4GrassDropPx <= 0.5f) {
+                            drawContent()
+                        } else {
+                            val splitY = size.height * 0.45f
+                            clipRect(bottom = splitY) {
+                                this@drawWithContent.drawContent()
+                            }
+                            clipRect(top = splitY) {
+                                translate(top = l4GrassDropPx) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                        }
                     }
             )
         }
