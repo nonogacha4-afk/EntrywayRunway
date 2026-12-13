@@ -38,6 +38,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,6 +84,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -90,6 +92,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -101,9 +104,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -146,6 +153,7 @@ import com.entryway.runway.ui.components.rememberDrawableId
 import com.entryway.runway.ui.components.rememberTiltParallax
 import com.entryway.runway.ui.theme.AppColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.cos
@@ -227,6 +235,7 @@ fun CalendarScreen(
     onRefreshCalendarWeather: () -> Unit = {},
     onToggleStageCutoutStyle: (Int) -> Unit = {},
     onShareMonthlyPoster: ((Uri) -> Unit) -> Unit = {},
+    onExportStageSnapshot: (Bitmap, (Uri) -> Unit) -> Unit = { _, _ -> },
     onSetCalendarBgMode: (CalendarBgMode) -> Unit = {},
     onSelectCalendarTheme: (String) -> Unit = {}
 ) {
@@ -255,11 +264,33 @@ fun CalendarScreen(
     var pendingPickDate by remember { mutableStateOf<LocalDate?>(null) }
     var isParadePlaying by remember(season.yearMonth) { mutableStateOf(false) }
     var isStageExpanded by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    val stageCaptureLayer = rememberGraphicsLayer()
     val expandProgress by animateFloatAsState(
         targetValue = if (isStageExpanded) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
         label = "stage_expand"
     )
+    val exportCurrentExpandedStage: () -> Unit = {
+        coroutineScope.launch {
+            val rawBmp = stageCaptureLayer.toImageBitmap().asAndroidBitmap()
+            val safeBmp = if (rawBmp.config == Bitmap.Config.HARDWARE || rawBmp.config != Bitmap.Config.ARGB_8888) {
+                rawBmp.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                rawBmp
+            }
+            onExportStageSnapshot(safeBmp) { uri ->
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(
+                    Intent.createChooser(shareIntent, "${season.monthNum}월 현관 런웨이 장면 공유")
+                )
+            }
+        }
+    }
 
     val datePhotoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -493,15 +524,19 @@ fun CalendarScreen(
                             .size(34.dp)
                             .semantics { contentDescription = "이달의 엽서 공유" }
                             .clickable {
-                                onShareMonthlyPoster { uri ->
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "image/png"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                if (isStageExpanded) {
+                                    exportCurrentExpandedStage()
+                                } else {
+                                    onShareMonthlyPoster { uri ->
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "image/png"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, "${season.monthNum}월 현관 런웨이 엽서 공유")
+                                        )
                                     }
-                                    context.startActivity(
-                                        Intent.createChooser(shareIntent, "${season.monthNum}월 현관 런웨이 엽서 공유")
-                                    )
                                 }
                             }
                     ) {
@@ -564,8 +599,8 @@ fun CalendarScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val collapsedStageH = (maxWidth * 12.0f / 16f).coerceAtMost(308.dp)
-                val expandedStageH = (maxHeight - 52.dp).coerceAtLeast(collapsedStageH)
+                val collapsedStageH = minOf(maxWidth - 16.dp, maxHeight * 0.47f).coerceAtLeast(240.dp)
+                val expandedStageH = (maxHeight - 116.dp).coerceAtLeast(collapsedStageH)
                 val currentStageH = lerp(collapsedStageH, expandedStageH, expandProgress)
                 val calAlpha = (1f - expandProgress * 1.45f).coerceIn(0f, 1f)
                 var stageDragAccumY by remember { mutableStateOf(0f) }
@@ -600,6 +635,7 @@ fun CalendarScreen(
                         },
                         onStageLongPress = { day -> actionMenuDay = day },
                         onToggleStageCutoutStyle = onToggleStageCutoutStyle,
+                        captureLayer = stageCaptureLayer,
                         onToggleExpand = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             isStageExpanded = !isStageExpanded
@@ -626,15 +662,13 @@ fun CalendarScreen(
                             }
                     )
 
-                    if (expandProgress >= 0.88f) {
-                        Box(
+                    if (expandProgress >= 0.85f) {
+                        val sortedDays = remember(records) { records.keys.sorted() }
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    isStageExpanded = false
-                                }
+                                .height(116.dp)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
                                 .pointerInput(Unit) {
                                     var acc = 0f
                                     detectVerticalDragGestures(
@@ -648,21 +682,169 @@ fun CalendarScreen(
                                         }
                                     )
                                 },
-                            contentAlignment = Alignment.Center
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = uiColors.accentSoft.copy(alpha = 0.25f),
-                                border = BorderStroke(1.dp, uiColors.accentPrimary.copy(alpha = 0.35f))
+                            if (sortedDays.isNotEmpty()) {
+                                val curIdx = sortedDays.indexOf(state.selectedDay)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(58.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = uiColors.accentSoft.copy(alpha = 0.28f),
+                                        border = BorderStroke(1.dp, uiColors.accentPrimary.copy(alpha = 0.3f)),
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                val prevIdx = if (curIdx <= 0) sortedDays.lastIndex else curIdx - 1
+                                                onSelectDay(sortedDays[prevIdx])
+                                            }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                contentDescription = "이전 누끼 캐릭터",
+                                                tint = uiColors.inkPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        sortedDays.forEach { d ->
+                                            val rec = records[d] ?: return@forEach
+                                            val isSelected = d == state.selectedDay
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isSelected) uiColors.cardSelected else uiColors.cardBase.copy(alpha = 0.9f),
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 2.dp else 1.dp,
+                                                    color = if (isSelected) uiColors.accentPrimary else uiColors.borderSubtle
+                                                ),
+                                                modifier = Modifier
+                                                    .size(width = 48.dp, height = 54.dp)
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSelectDay(d)
+                                                    }
+                                            ) {
+                                                Box(modifier = Modifier.fillMaxSize()) {
+                                                    OutfitRecordVisual(
+                                                        record = rec,
+                                                        contentDescription = "${d}일 등원룩",
+                                                        contentScale = ContentScale.Fit,
+                                                        alignment = Alignment.BottomCenter,
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .padding(top = 2.dp, bottom = 11.dp, start = 3.dp, end = 3.dp)
+                                                    )
+                                                    Text(
+                                                        text = "${d}일",
+                                                        fontFamily = StorybookHandFont,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (isSelected) uiColors.accentPrimary else uiColors.inkSecondary,
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomCenter)
+                                                            .fillMaxWidth()
+                                                            .background(uiColors.bgTop.copy(alpha = 0.85f))
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = uiColors.accentSoft.copy(alpha = 0.28f),
+                                        border = BorderStroke(1.dp, uiColors.accentPrimary.copy(alpha = 0.3f)),
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                val nextIdx = if (curIdx < 0 || curIdx >= sortedDays.lastIndex) 0 else curIdx + 1
+                                                onSelectDay(sortedDays[nextIdx])
+                                            }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "다음 누끼 캐릭터",
+                                                tint = uiColors.inkPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = uiColors.cardBase.copy(alpha = 0.88f),
+                                    border = BorderStroke(1.dp, uiColors.borderSubtle),
+                                    modifier = Modifier.clickable { actionMenuDay = state.selectedDay }
+                                ) {
+                                    Text(
+                                        text = "저장된 누끼 캐릭터가 없어요 · + 사진 추가",
+                                        fontFamily = StorybookHandFont,
+                                        fontSize = 12.sp,
+                                        color = uiColors.inkSecondary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "▲ ${season.monthNum}월 달력 펼치기",
-                                    fontFamily = StorybookHandFont,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = uiColors.inkPrimary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = uiColors.accentSoft.copy(alpha = 0.25f),
+                                    border = BorderStroke(1.dp, uiColors.accentPrimary.copy(alpha = 0.35f)),
+                                    modifier = Modifier.clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        isStageExpanded = false
+                                    }
+                                ) {
+                                    Text(
+                                        text = "▲ ${season.monthNum}월 달력 펼치기",
+                                        fontFamily = StorybookHandFont,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = uiColors.inkPrimary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = uiColors.accentPrimary,
+                                    modifier = Modifier.clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        exportCurrentExpandedStage()
+                                    }
+                                ) {
+                                    Text(
+                                        text = "현재 화면 내보내기",
+                                        fontFamily = StorybookHandFont,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -2158,6 +2340,7 @@ private fun SeasonalArtwallStage(
     onSelectStageMode: (StageViewMode) -> Unit,
     onStageLongPress: (Int) -> Unit,
     onToggleStageCutoutStyle: (Int) -> Unit,
+    captureLayer: GraphicsLayer? = null,
     onToggleExpand: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -2267,10 +2450,10 @@ private fun SeasonalArtwallStage(
                 }
             )
     ) {
-        val targetWinAspect = lerpFloat(16f / 12.0f, 3f / 5f, params.expandProgress)
+        val targetWinAspect = lerpFloat(1.0f, 3f / 5f, params.expandProgress)
         val availW = maxWidth
         val availH = maxHeight
-        val isWideViewport = availW > availH * (if (params.isExpanded) 0.72f else targetWinAspect + 0.08f)
+        val isWideViewport = availW > availH * (if (params.isExpanded) 0.72f else targetWinAspect + 0.04f)
         val winW = if (isWideViewport) (availH * targetWinAspect).coerceAtMost(availW) else availW
         val winH = if (isWideViewport) availH else (availW / targetWinAspect).coerceAtMost(availH).let { if (params.expandProgress > 0.7f) availH else it }
         val isFramedWindow = winW < availW - 2.dp || winH < availH - 2.dp
@@ -2296,28 +2479,47 @@ private fun SeasonalArtwallStage(
         val viewX = (tilt.x + animPanX).coerceIn(-1f, 1f)
 
         BoxWithConstraints(
-            modifier = windowMod.pointerInput(params.isExpanded) {
-                if (params.isExpanded) {
-                    detectHorizontalDragGestures { _, dragAmount ->
-                        panOffsetX = (panOffsetX - dragAmount / 170f).coerceIn(-1f, 1f)
+            modifier = windowMod
+                .pointerInput(params.isExpanded) {
+                    if (params.isExpanded) {
+                        detectHorizontalDragGestures { _, dragAmount ->
+                            panOffsetX = (panOffsetX - dragAmount / 170f).coerceIn(-1f, 1f)
+                        }
                     }
                 }
-            }
         ) {
+            val stageMaxWidth = maxWidth
             val winW = with(density) { maxWidth.toPx() }
             val winH = with(density) { maxHeight.toPx() }
             val panoSize = maxOf(maxWidth, maxHeight)
             val panoPx = with(density) { panoSize.toPx() }
-            val centerShiftY = -winH * 0.022f * (1f - params.expandProgress)
-            val baseScale = lerpFloat(1.16f, 1.04f, params.expandProgress)
+            val centerShiftY = 0f
+            val baseScale = lerpFloat(1.00f, 1.04f, params.expandProgress)
             val maxLayerShiftPx = ((panoPx * baseScale - winW) / 2f).coerceAtLeast(0f) * 0.86f
             val panBasePx = -viewX * (maxLayerShiftPx / 1.12f)
 
-            // Restrained GPU micro-motion: gentle breeze sway on L4, soft drift on L0 & sky object
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (captureLayer != null) {
+                            Modifier.drawWithContent {
+                                captureLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(captureLayer)
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+
+            // Restrained GPU micro-motion: gentle breeze sway on L4, soft drift on L0 & sky object (expanded only so 1:1 edges stay locked)
             val microInf = rememberInfiniteTransition(label = "diorama_micro_motion")
             val isBreezy = weatherKey == "cloud" || weatherKey == "rain"
             val swayPeriod = if (isBreezy) 2600 else 4200
-            val fgSwayDxDp by microInf.animateFloat(
+            val fgSwayDxRaw by microInf.animateFloat(
                 initialValue = -2.2f,
                 targetValue = 2.2f,
                 animationSpec = infiniteRepeatable(
@@ -2326,7 +2528,7 @@ private fun SeasonalArtwallStage(
                 ),
                 label = "fg_sway_dx"
             )
-            val skyDriftDp by microInf.animateFloat(
+            val skyDriftRaw by microInf.animateFloat(
                 initialValue = -2.5f,
                 targetValue = 2.5f,
                 animationSpec = infiniteRepeatable(
@@ -2335,6 +2537,8 @@ private fun SeasonalArtwallStage(
                 ),
                 label = "sky_drift"
             )
+            val fgSwayDxDp = fgSwayDxRaw * params.expandProgress
+            val skyDriftDp = skyDriftRaw * params.expandProgress
             val sunPulseScale by microInf.animateFloat(
                 initialValue = 0.97f,
                 targetValue = 1.04f,
@@ -2580,7 +2784,7 @@ private fun SeasonalArtwallStage(
         }
 
         // Layer 2 (Mid): Character Floor Stage (locked to collapsed world height so expanding doesn't zoom cutout)
-        val refStageH = (maxWidth * 12.0f / 16f).coerceAtMost(308.dp)
+        val refStageH = (stageMaxWidth * 12.0f / 16f).coerceAtMost(308.dp)
         val refStageHPx = with(density) { refStageH.toPx() }
         Box(
             modifier = Modifier
@@ -2773,7 +2977,7 @@ private fun SeasonalArtwallStage(
                     translationY = tilt.y * 9.dp.toPx()
                 }
         )
-        }
+            } // end captured diorama layers
 
         // Parade Day Tag pill while playing monthly parade
         if (isParadePlaying && paradeDay != null) {
@@ -2896,6 +3100,7 @@ private fun SeasonalArtwallStage(
                     .size(18.dp)
             )
         }
+        } // end windowMod BoxWithConstraints
     }
 }
 

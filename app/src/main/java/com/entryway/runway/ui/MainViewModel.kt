@@ -1824,6 +1824,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportStageSnapshot(bitmap: Bitmap, onReadyToShare: (Uri) -> Unit) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            showCalendarToast("현재 화면을 저장하고 있어요...")
+            val uri = withContext(Dispatchers.IO) {
+                try {
+                    repository.saveBitmapToGallery(
+                        bitmap,
+                        "EntrywayRunway_${st.currentMonthKey}_stage_${System.currentTimeMillis()}"
+                    )
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                }
+            }
+            if (uri != null) {
+                showCalendarToast("현재 화면을 앨범(Pictures/EntrywayRunway)에 저장했어요")
+                onReadyToShare(uri)
+            } else {
+                showCalendarToast("화면 내보내기에 실패했어요")
+            }
+        }
+    }
+
     private fun drawCenterCroppedBitmap(canvas: Canvas, src: Bitmap, dest: RectF, paint: Paint? = null) {
         val srcRatio = src.width.toFloat() / src.height.coerceAtLeast(1)
         val dstRatio = dest.width() / dest.height().coerceAtLeast(1f)

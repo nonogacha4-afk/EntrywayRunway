@@ -135,6 +135,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onRefreshCalendarWeather = viewModel::refreshCalendarSelectedDayWeather,
                     onToggleStageCutoutStyle = viewModel::toggleStageCutoutStyle,
                     onShareMonthlyPoster = viewModel::exportAndShareMonthlyPoster,
+                    onExportStageSnapshot = viewModel::exportStageSnapshot,
                     onSetCalendarBgMode = viewModel::setCalendarBgMode,
                     onSelectCalendarTheme = viewModel::selectCalendarTheme
                 )
