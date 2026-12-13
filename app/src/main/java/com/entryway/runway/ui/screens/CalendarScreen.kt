@@ -601,7 +601,7 @@ fun CalendarScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val collapsedStageH = minOf(maxWidth - 16.dp, maxHeight * 0.47f).coerceAtLeast(240.dp)
+                val collapsedStageH = minOf(maxWidth, maxHeight * 0.48f).coerceAtLeast(240.dp)
                 val expandedStageH = (maxHeight - 116.dp).coerceAtLeast(collapsedStageH)
                 val currentStageH = lerp(collapsedStageH, expandedStageH, expandProgress)
                 val calAlpha = (1f - expandProgress * 1.45f).coerceIn(0f, 1f)
@@ -2455,22 +2455,14 @@ private fun SeasonalArtwallStage(
         val targetWinAspect = lerpFloat(1.0f, 3f / 5f, params.expandProgress)
         val availW = maxWidth
         val availH = maxHeight
-        val isWideViewport = availW > availH * (if (params.isExpanded) 0.72f else targetWinAspect + 0.04f)
+        val isWideViewport = availW > availH * 1.35f
         val winW = if (isWideViewport) (availH * targetWinAspect).coerceAtMost(availW) else availW
-        val winH = if (isWideViewport) availH else (availW / targetWinAspect).coerceAtMost(availH).let { if (params.expandProgress > 0.7f) availH else it }
-        val isFramedWindow = winW < availW - 2.dp || winH < availH - 2.dp
-        val windowShape = RoundedCornerShape(if (isFramedWindow) 20.dp else 0.dp)
+        val winH = availH
+        val isFramedWindow = winW < availW - 2.dp
         val windowMod = Modifier
             .align(Alignment.Center)
             .size(width = winW, height = winH)
-            .clip(windowShape)
-            .then(
-                if (isFramedWindow) {
-                    Modifier.border(1.dp, uiColors.accentSoft.copy(alpha = 0.45f), windowShape)
-                } else {
-                    Modifier
-                }
-            )
+            .clip(RoundedCornerShape(0.dp))
 
         var panOffsetX by remember(params.isExpanded) { mutableStateOf(0f) }
         val animPanX by animateFloatAsState(
@@ -2766,50 +2758,6 @@ private fun SeasonalArtwallStage(
                 )
             }
 
-        // Seamless vertical paper-fade overlays so top illustration melts invisibly into the sketchbook canvas
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.11f)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(uiColors.bgTop.copy(alpha = 0.85f), Color.Transparent)
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(if (params.isExpanded) 0.06f else 0.16f)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            uiColors.bgTop.copy(alpha = 0.72f),
-                            uiColors.bgTop
-                        )
-                    )
-                )
-        )
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(22.dp)
-                .align(Alignment.BottomCenter)
-        ) {
-            val horizon = Path().apply {
-                moveTo(18.dp.toPx(), size.height * 0.68f)
-                quadraticTo(size.width * 0.5f, size.height * 0.14f, size.width - 18.dp.toPx(), size.height * 0.72f)
-            }
-            drawPath(
-                path = horizon,
-                color = uiColors.inkSecondary.copy(alpha = 0.22f),
-                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
-
         // Layer 2 (Mid): Character Floor Stage (locked to collapsed world height so expanding doesn't zoom cutout)
         val refStageH = (stageMaxWidth * 12.0f / 16f).coerceAtMost(308.dp)
         val refStageHPx = with(density) { refStageH.toPx() }
@@ -3009,6 +2957,86 @@ private fun SeasonalArtwallStage(
             )
         }
 
+        // Seamless paper-fade overlays AFTER Layer 4 so foreground leaves & grass melt seamlessly into sketchbook canvas
+        val collapseFadeAlpha = (1f - params.expandProgress).coerceIn(0f, 1f)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(lerpFloat(0.16f, 0.05f, params.expandProgress))
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            uiColors.bgTop.copy(alpha = lerpFloat(1.0f, 0.65f, params.expandProgress)),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(lerpFloat(0.22f, 0.05f, params.expandProgress))
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            uiColors.bgTop.copy(alpha = lerpFloat(0.85f, 0.45f, params.expandProgress)),
+                            uiColors.bgTop.copy(alpha = lerpFloat(1.0f, 0.75f, params.expandProgress))
+                        )
+                    )
+                )
+        )
+        if (collapseFadeAlpha > 0.01f && isFramedWindow) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.14f)
+                    .align(Alignment.CenterStart)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                uiColors.bgTop.copy(alpha = 0.96f * collapseFadeAlpha),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.14f)
+                    .align(Alignment.CenterEnd)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                uiColors.bgTop.copy(alpha = 0.96f * collapseFadeAlpha)
+                            )
+                        )
+                    )
+            )
+        }
+        if (params.expandProgress > 0.05f) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .align(Alignment.BottomCenter)
+            ) {
+                val horizon = Path().apply {
+                    moveTo(18.dp.toPx(), size.height * 0.68f)
+                    quadraticTo(size.width * 0.5f, size.height * 0.14f, size.width - 18.dp.toPx(), size.height * 0.72f)
+                }
+                drawPath(
+                    path = horizon,
+                    color = uiColors.inkSecondary.copy(alpha = 0.22f * params.expandProgress),
+                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
         // Layer 5 (Atmosphere): Illustrated Weather FX Overlay for legacy single-sheet themes + Particles
         if (mp == null) {
             IllustratedWeatherOverlay(
@@ -3050,8 +3078,9 @@ private fun SeasonalArtwallStage(
                 )
             }
         }
+        } // end windowMod BoxWithConstraints
 
-        // Layer 6: Cute unified doodle weather icon at TopStart + airy mode icons
+        // Layer 6: Cute unified doodle weather icon at TopStart + airy mode icons anchored to full-width edges
         val stageWeatherRes = rememberDrawableId(
             when (weatherKey) {
                 "sun" -> "ic_weather_sun"
@@ -3122,26 +3151,6 @@ private fun SeasonalArtwallStage(
             }
         }
 
-        // Bottom-right subtle Expand / Collapse 2.5D showcase pill
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = uiColors.bgTop.copy(alpha = 0.80f),
-            border = BorderStroke(1.dp, uiColors.accentPrimary.copy(alpha = 0.25f)),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-                .clickable { onToggleExpand() }
-        ) {
-            Text(
-                text = if (params.isExpanded) "접기" else "크게 보기",
-                fontFamily = StorybookHandFont,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = uiColors.inkSecondary,
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
-            )
-        }
-
         if (isStylizingStageCutout) {
             CircularProgressIndicator(
                 color = uiColors.accentPrimary,
@@ -3152,7 +3161,6 @@ private fun SeasonalArtwallStage(
                     .size(18.dp)
             )
         }
-        } // end windowMod BoxWithConstraints
     }
 }
 
