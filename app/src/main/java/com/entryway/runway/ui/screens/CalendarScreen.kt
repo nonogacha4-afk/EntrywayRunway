@@ -553,7 +553,7 @@ fun CalendarScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val collapsedStageH = (maxWidth * 10.0f / 16f).coerceAtMost(272.dp)
+                val collapsedStageH = (maxWidth * 11.4f / 16f).coerceAtMost(292.dp)
                 val expandedStageH = (maxHeight - 52.dp).coerceAtLeast(collapsedStageH)
                 val currentStageH = lerp(collapsedStageH, expandedStageH, expandProgress)
                 val calAlpha = (1f - expandProgress * 1.45f).coerceIn(0f, 1f)
@@ -2148,25 +2148,29 @@ private fun SeasonalArtwallStage(
                 }
             )
     ) {
-        val isWideExpanded = params.isExpanded && maxWidth > maxHeight * 0.78f
-        val windowShape = if (isWideExpanded) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
-        val windowMod = if (isWideExpanded) {
-            Modifier
-                .align(Alignment.Center)
-                .width((maxHeight * 0.68f).coerceAtMost(maxWidth))
-                .fillMaxHeight()
-                .clip(windowShape)
-                .border(1.dp, uiColors.accentSoft.copy(alpha = 0.45f), windowShape)
-        } else {
-            Modifier
-                .fillMaxSize()
-                .clip(windowShape)
-        }
+        val targetWinAspect = lerpFloat(16f / 11.4f, 1.0f, params.expandProgress)
+        val availW = maxWidth
+        val availH = maxHeight
+        val winW = if (availW > availH * targetWinAspect) availH * targetWinAspect else availW
+        val winH = if (winW / targetWinAspect > availH) availH else winW / targetWinAspect
+        val isFramedWindow = winW < availW - 2.dp || winH < availH - 2.dp
+        val windowShape = RoundedCornerShape(if (isFramedWindow) 20.dp else 0.dp)
+        val windowMod = Modifier
+            .align(Alignment.Center)
+            .size(width = winW, height = winH)
+            .clip(windowShape)
+            .then(
+                if (isFramedWindow) {
+                    Modifier.border(1.dp, uiColors.accentSoft.copy(alpha = 0.45f), windowShape)
+                } else {
+                    Modifier
+                }
+            )
 
         BoxWithConstraints(modifier = windowMod) {
             val winW = with(density) { maxWidth.toPx() }
             val winH = with(density) { maxHeight.toPx() }
-            val layerAlign = BiasAlignment(0f, 0.36f * (1f - params.expandProgress))
+            val layerAlign = BiasAlignment(0f, -0.04f * (1f - params.expandProgress))
 
             // Restrained GPU micro-motion: slow breeze sway on L4, gentle meadow breath on L2, soft drift on L0
             val microInf = rememberInfiniteTransition(label = "diorama_micro_motion")
@@ -2343,7 +2347,7 @@ private fun SeasonalArtwallStage(
         }
 
         // Layer 2 (Mid): Character Floor Stage (locked to collapsed world height so expanding doesn't zoom cutout)
-        val refStageH = (maxWidth * 10.0f / 16f).coerceAtMost(272.dp)
+        val refStageH = (maxWidth * 11.4f / 16f).coerceAtMost(292.dp)
         val refStageHPx = with(density) { refStageH.toPx() }
         Box(
             modifier = Modifier
