@@ -146,6 +146,7 @@ data class MainUiState(
     val styledStageBitmap: Bitmap? = null,
     val weatherType: WeatherType = seasonForYearMonth(clampYearMonth(YearMonth.now())).defaultWeather,
     val selectedDayWeather: LocationWeatherInfo? = null,
+    val stageWeatherOverrideKey: String? = null,
     val stageMode: StageViewMode = StageViewMode.SINGLE,
     val selectedDay: Int = LocalDate.now().dayOfMonth,
     val recordsByMonth: Map<String, Map<Int, OutfitRecord>> = emptyMap(),
@@ -392,6 +393,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 activeYearMonth = nextYm,
                 calendarThemeId = nextCalendarThemeId(st),
                 weatherType = nextSeason.defaultWeather,
+                stageWeatherOverrideKey = null,
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
                 isStageCutoutStylized = false,
                 isStylizingStageCutout = false,
@@ -412,6 +414,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 activeYearMonth = nextYm,
                 calendarThemeId = nextCalendarThemeId(st),
                 weatherType = nextSeason.defaultWeather,
+                stageWeatherOverrideKey = null,
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
                 isStageCutoutStylized = false,
                 isStylizingStageCutout = false,
@@ -422,10 +425,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cycleWeather() {
-        val list = WeatherType.entries
+        val order = listOf("sun", "cloud", "rain", "snow")
         _uiState.update { st ->
-            val next = list[(list.indexOf(st.weatherType) + 1) % list.size]
-            st.copy(weatherType = next)
+            val rec = st.currentRecords[st.selectedDay]
+            val currentKey = st.stageWeatherOverrideKey
+                ?: rec?.weatherKey
+                ?: st.selectedDayWeather?.weatherKey
+                ?: when (st.weatherType) {
+                    WeatherType.RAIN -> "rain"
+                    WeatherType.SNOW -> "snow"
+                    WeatherType.CLEAR, WeatherType.BLOSSOM -> "sun"
+                }
+            val nextKey = order[(order.indexOf(currentKey).coerceAtLeast(0) + 1) % order.size]
+            val nextType = when (nextKey) {
+                "rain" -> WeatherType.RAIN
+                "snow" -> WeatherType.SNOW
+                else -> WeatherType.CLEAR
+            }
+            st.copy(
+                weatherType = nextType,
+                stageWeatherOverrideKey = nextKey
+            )
         }
     }
 
@@ -438,6 +458,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedDay = day,
+                stageWeatherOverrideKey = null,
                 calendarThemeId = nextCalendarThemeId(it),
                 isStageCutoutStylized = false,
                 isStylizingStageCutout = false,

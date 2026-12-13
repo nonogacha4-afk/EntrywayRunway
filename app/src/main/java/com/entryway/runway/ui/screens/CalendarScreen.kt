@@ -11,6 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -333,7 +338,7 @@ fun CalendarScreen(
             val activeWeatherInfo = selectedRec?.takeIf { it.weatherKey != null }?.let {
                 LocationWeatherInfo(it.locationLabel, it.weatherKey, it.weatherLabel, it.tempC)
             } ?: state.selectedDayWeather
-            val resolvedWeatherKey = activeWeatherInfo?.weatherKey ?: when (state.weatherType) {
+            val resolvedWeatherKey = state.stageWeatherOverrideKey ?: activeWeatherInfo?.weatherKey ?: when (state.weatherType) {
                 WeatherType.RAIN -> "rain"
                 WeatherType.SNOW -> "snow"
                 WeatherType.CLEAR, WeatherType.BLOSSOM -> "sun"
@@ -2239,6 +2244,10 @@ private fun SeasonalArtwallStage(
     val mpL1Id = if (mp != null) rememberDrawableId(mp.distantHillsDrawable) else 0
     val mpL2Id = if (mp != null) rememberDrawableId(mp.midPathDrawable) else 0
     val mpL4Id = if (mp != null) rememberDrawableId(mp.nearForegroundDrawable) else 0
+    val mpSkySunId = if (mp != null) rememberDrawableId("doodle_sky_sun") else 0
+    val mpSkyCloudId = if (mp != null) rememberDrawableId("doodle_sky_cloud") else 0
+    val mpSkyRainId = if (mp != null) rememberDrawableId("doodle_sky_rain") else 0
+    val mpSkySnowId = if (mp != null) rememberDrawableId("doodle_sky_snow") else 0
 
     BoxWithConstraints(
         modifier = modifier
@@ -2298,55 +2307,83 @@ private fun SeasonalArtwallStage(
             val winW = with(density) { maxWidth.toPx() }
             val winH = with(density) { maxHeight.toPx() }
             val panoSize = maxOf(maxWidth, maxHeight)
+            val panoPx = with(density) { panoSize.toPx() }
             val centerShiftY = -winH * 0.022f * (1f - params.expandProgress)
-            val ampFrac = lerpFloat(0.085f, 0.25f, params.expandProgress)
-            val panBasePx = -viewX * winW * ampFrac
-            val baseScale = lerpFloat(1.34f, 1.06f, params.expandProgress)
+            val baseScale = lerpFloat(1.16f, 1.04f, params.expandProgress)
+            val maxLayerShiftPx = ((panoPx * baseScale - winW) / 2f).coerceAtLeast(0f) * 0.86f
+            val panBasePx = -viewX * (maxLayerShiftPx / 1.12f)
 
-            // Restrained GPU micro-motion: slow breeze sway on L4, gentle meadow breath on L2, soft drift on L0
+            // Restrained GPU micro-motion: gentle breeze sway on L4, soft drift on L0 & sky object
             val microInf = rememberInfiniteTransition(label = "diorama_micro_motion")
             val isBreezy = weatherKey == "cloud" || weatherKey == "rain"
             val swayPeriod = if (isBreezy) 2600 else 4200
-            val fgSwayDeg by microInf.animateFloat(
-                initialValue = -1.2f,
-                targetValue = 1.2f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = swayPeriod, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "fg_sway_deg"
-            )
             val fgSwayDxDp by microInf.animateFloat(
-                initialValue = -2.5f,
-                targetValue = 2.5f,
+                initialValue = -2.2f,
+                targetValue = 2.2f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(durationMillis = swayPeriod, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Reverse
                 ),
                 label = "fg_sway_dx"
             )
-            val meadowBreath by microInf.animateFloat(
-                initialValue = 1.0f,
-                targetValue = 1.008f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "meadow_breath"
-            )
             val skyDriftDp by microInf.animateFloat(
-                initialValue = -3.0f,
-                targetValue = 3.0f,
+                initialValue = -2.5f,
+                targetValue = 2.5f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(durationMillis = 6400, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Reverse
                 ),
                 label = "sky_drift"
             )
+            val sunPulseScale by microInf.animateFloat(
+                initialValue = 0.97f,
+                targetValue = 1.04f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "sun_pulse_scale"
+            )
+            val sunGentleRot by microInf.animateFloat(
+                initialValue = -4f,
+                targetValue = 4f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "sun_gentle_rot"
+            )
+            val cloudDriftDp by microInf.animateFloat(
+                initialValue = -8f,
+                targetValue = 8f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "cloud_drift_dp"
+            )
+            val weatherBobDp by microInf.animateFloat(
+                initialValue = -3.5f,
+                targetValue = 3.5f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "weather_bob_dp"
+            )
+            val skyAtmosTint by animateColorAsState(
+                targetValue = when (weatherKey) {
+                    "cloud" -> Color(0x2890A4AE)
+                    "rain" -> Color(0x3D607D8B)
+                    "snow" -> Color(0x26B3E5FC)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(durationMillis = 550),
+                label = "sky_atmos_tint"
+            )
 
             if (mp != null) {
-                // Option A: 1.67x Wide Panorama 2.5D Shadow-Box (tilt + drag glide cleanly across left/right hidden wings)
-                val camDistPx = 14f * density.density
+                // Unified Multiplane Diorama: shared baseScale & translationY prevent seam separation/overlap
                 if (mpL0Id != 0) {
                     Image(
                         painter = painterResource(id = mpL0Id),
@@ -2357,15 +2394,84 @@ private fun SeasonalArtwallStage(
                             .align(Alignment.Center)
                             .requiredSize(panoSize)
                             .graphicsLayer {
-                                cameraDistance = camDistPx
-                                rotationY = viewX * 4.2f
-                                rotationX = -tilt.y * 2.6f
-                                scaleX = baseScale + 0.04f
-                                scaleY = baseScale + 0.04f
+                                scaleX = baseScale
+                                scaleY = baseScale
                                 translationX = panBasePx * 0.72f + skyDriftDp.dp.toPx()
-                                translationY = centerShiftY - tilt.y * (winH * 0.024f)
+                                translationY = centerShiftY
                             }
                     )
+                    if (skyAtmosTint.alpha > 0.005f) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(skyAtmosTint)
+                        )
+                    }
+                }
+                // L0.5: Dedicated Weather Sky Object (Sun / Cloudy / Rain / Snow) between Sky and Hills
+                val activeSkyObjId = when (weatherKey) {
+                    "cloud" -> mpSkyCloudId
+                    "rain" -> mpSkyRainId
+                    "snow" -> mpSkySnowId
+                    else -> mpSkySunId
+                }
+                if (activeSkyObjId != 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .requiredSize(panoSize)
+                            .graphicsLayer {
+                                scaleX = baseScale
+                                scaleY = baseScale
+                                translationX = panBasePx * 0.80f
+                                translationY = centerShiftY
+                            }
+                    ) {
+                        AnimatedContent(
+                            targetState = weatherKey,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(380)) togetherWith fadeOut(animationSpec = tween(320))
+                            },
+                            modifier = Modifier
+                                .align(BiasAlignment(-0.36f, -0.46f))
+                                .size(panoSize * 0.25f),
+                            label = "weather_sky_object"
+                        ) { targetWeather ->
+                            val skyResId = when (targetWeather) {
+                                "cloud" -> mpSkyCloudId
+                                "rain" -> mpSkyRainId
+                                "snow" -> mpSkySnowId
+                                else -> mpSkySunId
+                            }
+                            if (skyResId != 0) {
+                                Image(
+                                    painter = painterResource(id = skyResId),
+                                    contentDescription = "날씨 하늘 오브젝트",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            when (targetWeather) {
+                                                "sun" -> {
+                                                    scaleX = sunPulseScale
+                                                    scaleY = sunPulseScale
+                                                    rotationZ = sunGentleRot
+                                                }
+                                                "cloud" -> {
+                                                    translationX = cloudDriftDp.dp.toPx()
+                                                }
+                                                "rain" -> {
+                                                    translationY = weatherBobDp.dp.toPx() * 0.8f
+                                                }
+                                                "snow" -> {
+                                                    translationY = weatherBobDp.dp.toPx()
+                                                }
+                                            }
+                                        }
+                                )
+                            }
+                        }
+                    }
                 }
                 if (mpL1Id != 0) {
                     val hillsBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -2383,13 +2489,10 @@ private fun SeasonalArtwallStage(
                             .requiredSize(panoSize)
                             .then(hillsBlurMod)
                             .graphicsLayer {
-                                cameraDistance = camDistPx
-                                rotationY = viewX * 4.2f
-                                rotationX = -tilt.y * 2.6f
-                                scaleX = baseScale + 0.02f
-                                scaleY = baseScale + 0.02f
+                                scaleX = baseScale
+                                scaleY = baseScale
                                 translationX = panBasePx * 0.86f
-                                translationY = centerShiftY - tilt.y * (winH * 0.014f)
+                                translationY = centerShiftY
                             }
                     )
                 }
@@ -2403,11 +2506,8 @@ private fun SeasonalArtwallStage(
                             .align(Alignment.Center)
                             .requiredSize(panoSize)
                             .graphicsLayer {
-                                cameraDistance = camDistPx
-                                rotationY = viewX * 4.2f
-                                rotationX = -tilt.y * 2.6f
                                 scaleX = baseScale
-                                scaleY = baseScale * meadowBreath
+                                scaleY = baseScale
                                 translationX = panBasePx * 1.00f
                                 translationY = centerShiftY
                             }
@@ -2628,37 +2728,10 @@ private fun SeasonalArtwallStage(
             }
         }
 
-        // Layer 4 (Multiplane Near Foreground Arch IN FRONT OF Hero): subtle cast shadow + optical bokeh + breeze sway
+        // Layer 4 (Multiplane Near Foreground Arch IN FRONT OF Hero): single clean pass (no shadow ghost / rotation overlap)
         if (mp != null && mpL4Id != 0) {
-            val camDistPxFg = 14f * density.density
-            val fgShadowBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(3.0.dp)
-            } else {
-                Modifier
-            }
-            Image(
-                painter = painterResource(id = mpL4Id),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.Center,
-                colorFilter = ColorFilter.tint(Color(0x223B2A1E)),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .requiredSize(panoSize)
-                    .then(fgShadowBlurMod)
-                    .graphicsLayer {
-                        cameraDistance = camDistPxFg
-                        rotationY = viewX * 4.2f
-                        rotationX = -tilt.y * 2.6f
-                        rotationZ = fgSwayDeg
-                        scaleX = baseScale + 0.05f
-                        scaleY = baseScale + 0.05f
-                        translationX = panBasePx * 1.15f + fgSwayDxDp.dp.toPx() * 0.8f + 3.dp.toPx()
-                        translationY = centerShiftY + tilt.y * (winH * 0.022f) + 5.dp.toPx()
-                    }
-            )
             val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(1.6.dp)
+                Modifier.blur(0.6.dp)
             } else {
                 Modifier
             }
@@ -2672,25 +2745,23 @@ private fun SeasonalArtwallStage(
                     .requiredSize(panoSize)
                     .then(fgBlurMod)
                     .graphicsLayer {
-                        cameraDistance = camDistPxFg
-                        rotationY = viewX * 4.2f
-                        rotationX = -tilt.y * 2.6f
-                        rotationZ = fgSwayDeg
-                        scaleX = baseScale + 0.05f
-                        scaleY = baseScale + 0.05f
-                        translationX = panBasePx * 1.18f + fgSwayDxDp.dp.toPx()
-                        translationY = centerShiftY + tilt.y * (winH * 0.024f)
+                        scaleX = baseScale
+                        scaleY = baseScale
+                        translationX = panBasePx * 1.12f + fgSwayDxDp.dp.toPx()
+                        translationY = centerShiftY
                     }
             )
         }
 
-        // Layer 5 (Atmosphere): Illustrated Weather FX Overlay + Particles (no artificial God Rays)
-        IllustratedWeatherOverlay(
-            weatherKey = weatherKey,
-            tiltX = tilt.x,
-            tiltY = tilt.y,
-            modifier = Modifier.fillMaxSize()
-        )
+        // Layer 5 (Atmosphere): Illustrated Weather FX Overlay for legacy single-sheet themes + Particles
+        if (mp == null) {
+            IllustratedWeatherOverlay(
+                weatherKey = weatherKey,
+                tiltX = tilt.x,
+                tiltY = tilt.y,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         WeatherParticleCanvas(
             weatherKey = weatherKey,
             weather = weather,
@@ -2741,9 +2812,9 @@ private fun SeasonalArtwallStage(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .clickable { onCycleWeather() }
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .size(28.dp)
-                    .clickable { onCycleWeather() }
             )
         } else {
             StageWeatherThemeIcon(
