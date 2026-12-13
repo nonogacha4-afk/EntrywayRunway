@@ -54,11 +54,12 @@ object MonthlyPosterExporter {
 
         val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-        // Subtle watercolor paper grain backdrop
-        val paperResId = resolveDrawableId(context, "nb3_paper_canvas")
-        if (paperResId != 0) {
-            decodeScaledDrawable(context, paperResId, 900)?.let { paperBmp ->
-                val pPaint = Paint(imgPaint).apply { alpha = 140 }
+        val isCloudCurtain = theme.id == "cloud_curtain"
+        val bgResName = if (isCloudCurtain) "bg_cloud_curtain_sky" else "nb3_paper_canvas"
+        val bgPaperResId = resolveDrawableId(context, bgResName)
+        if (bgPaperResId != 0) {
+            decodeScaledDrawable(context, bgPaperResId, 1080)?.let { paperBmp ->
+                val pPaint = if (isCloudCurtain) imgPaint else Paint(imgPaint).apply { alpha = 140 }
                 drawCenterCrop(canvas, paperBmp, RectF(0f, 0f, w.toFloat(), h.toFloat()), pPaint)
                 paperBmp.recycle()
             }
@@ -132,49 +133,51 @@ object MonthlyPosterExporter {
             canvas.drawText(weatherSummary, w - padX, 142f, subSummaryPaint)
         }
 
-        // Top frameless stage artwork (172f .. 640f) with vertical paper fade on top & bottom
+        // Top frameless stage artwork (only when not already embedded in full sky canvas)
         val stageTop = 172f
         val stageBottom = 640f
-        val stageRect = RectF(0f, stageTop, w.toFloat(), stageBottom)
-        val stageBgName = theme.drawableName ?: season.bgDrawableName
-        val stageResId = resolveDrawableId(context, stageBgName)
-        if (stageResId != 0) {
-            decodeScaledDrawable(context, stageResId, 1280)?.let { bgBmp ->
-                drawCenterCrop(canvas, bgBmp, stageRect, imgPaint)
-                bgBmp.recycle()
+        if (!isCloudCurtain) {
+            val stageRect = RectF(0f, stageTop, w.toFloat(), stageBottom)
+            val stageBgName = theme.drawableName ?: season.bgDrawableName
+            val stageResId = resolveDrawableId(context, stageBgName)
+            if (stageResId != 0) {
+                decodeScaledDrawable(context, stageResId, 1280)?.let { bgBmp ->
+                    drawCenterCrop(canvas, bgBmp, stageRect, imgPaint)
+                    bgBmp.recycle()
+                }
             }
-        }
 
-        // Top edge seamless fade into canvas background
-        val topFadePaint = Paint().apply {
-            shader = LinearGradient(
-                0f, stageTop, 0f, stageTop + 60f,
-                bgTopColor, Color.TRANSPARENT, Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, stageTop, w.toFloat(), stageTop + 60f, topFadePaint)
+            // Top edge seamless fade into canvas background
+            val topFadePaint = Paint().apply {
+                shader = LinearGradient(
+                    0f, stageTop, 0f, stageTop + 60f,
+                    bgTopColor, Color.TRANSPARENT, Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, stageTop, w.toFloat(), stageTop + 60f, topFadePaint)
 
-        // Bottom edge seamless fade into open sketchbook canvas
-        val bottomFadePaint = Paint().apply {
-            shader = LinearGradient(
-                0f, stageBottom - 135f, 0f, stageBottom,
-                Color.TRANSPARENT, bgTopColor, Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, stageBottom - 135f, w.toFloat(), stageBottom, bottomFadePaint)
+            // Bottom edge seamless fade into open sketchbook canvas
+            val bottomFadePaint = Paint().apply {
+                shader = LinearGradient(
+                    0f, stageBottom - 135f, 0f, stageBottom,
+                    Color.TRANSPARENT, bgTopColor, Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, stageBottom - 135f, w.toFloat(), stageBottom, bottomFadePaint)
 
-        // Subtle organic horizon curve beneath hero
-        val horizonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(inkSecondary, 56)
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-            strokeCap = Paint.Cap.ROUND
+            // Subtle organic horizon curve beneath hero
+            val horizonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = withAlpha(inkSecondary, 56)
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+                strokeCap = Paint.Cap.ROUND
+            }
+            val horizonPath = Path().apply {
+                moveTo(64f, stageBottom - 26f)
+                quadTo(w * 0.5f, stageBottom - 44f, w - 64f, stageBottom - 24f)
+            }
+            canvas.drawPath(horizonPath, horizonPaint)
         }
-        val horizonPath = Path().apply {
-            moveTo(64f, stageBottom - 26f)
-            quadTo(w * 0.5f, stageBottom - 44f, w - 64f, stageBottom - 24f)
-        }
-        canvas.drawPath(horizonPath, horizonPaint)
 
         // Hero cutout on top stage horizon
         val heroRecord = records[selectedDay] ?: records.toSortedMap().values.lastOrNull()
@@ -222,35 +225,37 @@ object MonthlyPosterExporter {
             canvas.drawText(label, gridLeft + colW * (col + 0.5f), weekdayY, weekdayPaint)
         }
 
-        // Wavy watercolor divider below weekdays
-        val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(accentPrimary, 120)
-            style = Paint.Style.STROKE
-            strokeWidth = 3.5f
-            strokeCap = Paint.Cap.ROUND
-        }
-        val divY = 718f
-        val divPath = Path().apply {
-            moveTo(gridLeft, divY)
-            val segs = 10
-            val segW = gridW / segs
-            for (i in 0 until segs) {
-                val x1 = gridLeft + segW * (i + 0.5f)
-                val x2 = gridLeft + segW * (i + 1f)
-                val cy = if (i % 2 == 0) divY + 5f else divY - 5f
-                quadTo(x1, cy, x2, divY)
+        if (!isCloudCurtain) {
+            // Wavy watercolor divider below weekdays
+            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = withAlpha(accentPrimary, 120)
+                style = Paint.Style.STROKE
+                strokeWidth = 3.5f
+                strokeCap = Paint.Cap.ROUND
             }
+            val divY = 718f
+            val divPath = Path().apply {
+                moveTo(gridLeft, divY)
+                val segs = 10
+                val segW = gridW / segs
+                for (i in 0 until segs) {
+                    val x1 = gridLeft + segW * (i + 0.5f)
+                    val x2 = gridLeft + segW * (i + 1f)
+                    val cy = if (i % 2 == 0) divY + 5f else divY - 5f
+                    quadTo(x1, cy, x2, divY)
+                }
+            }
+            canvas.drawPath(divPath, divPaint)
         }
-        canvas.drawPath(divPath, divPaint)
 
-        // Frameless weekly runway grid (zero cell borders)
+        // Cloud Curtain sprites + zero-grid organic layout
         val rowCount = ((season.leadingEmpty + season.daysInMonth + 6) / 7).coerceAtLeast(5)
-        val gridTop = 738f
+        val gridTop = 732f
         val gridBottom = 1546f
         val rowH = (gridBottom - gridTop) / rowCount
 
         val dayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 27f
+            textSize = 26f
             typeface = handBold
         }
         val weatherIcons = mapOf(
@@ -259,6 +264,9 @@ object MonthlyPosterExporter {
             "rain" to decodeScaledDrawable(context, R.drawable.ic_weather_rain, 48),
             "snow" to decodeScaledDrawable(context, R.drawable.ic_weather_snow, 48)
         )
+        val curtainClosedBmp = if (isCloudCurtain) decodeScaledDrawable(context, R.drawable.cloud_curtain_closed, 320) else null
+        val curtainOpenBmp = if (isCloudCurtain) decodeScaledDrawable(context, R.drawable.cloud_curtain_open, 320) else null
+
         val runwayLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = withAlpha(inkSecondary, 44)
             style = Paint.Style.STROKE
@@ -266,7 +274,7 @@ object MonthlyPosterExporter {
             strokeCap = Paint.Cap.ROUND
         }
         val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(accentSoft, 96)
+            color = withAlpha(accentSoft, 115)
         }
         val footShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = withAlpha(inkPrimary, 36)
@@ -276,7 +284,9 @@ object MonthlyPosterExporter {
             val rowTop = gridTop + rowIdx * rowH
             val rowBottom = rowTop + rowH
             val lineY = rowBottom - 6f
-            canvas.drawLine(gridLeft + 10f, lineY, gridRight - 10f, lineY, runwayLinePaint)
+            if (!isCloudCurtain) {
+                canvas.drawLine(gridLeft + 10f, lineY, gridRight - 10f, lineY, runwayLinePaint)
+            }
 
             for (colIdx in 0 until 7) {
                 val slot = rowIdx * 7 + colIdx
@@ -285,13 +295,34 @@ object MonthlyPosterExporter {
 
                 val cellLeft = gridLeft + colIdx * colW
                 val cellRight = cellLeft + colW
+                val cellCx = cellLeft + colW * 0.5f
+                val cellCy = rowTop + rowH * 0.55f
                 val rec = records[day]
 
                 if (day == selectedDay) {
-                    canvas.drawRoundRect(
-                        RectF(cellLeft + 5f, rowTop + 4f, cellRight - 5f, rowBottom - 8f),
-                        24f, 24f, highlightPaint
-                    )
+                    if (isCloudCurtain) {
+                        canvas.drawCircle(cellCx, cellCy, min(colW, rowH) * 0.44f, highlightPaint)
+                    } else {
+                        canvas.drawRoundRect(
+                            RectF(cellLeft + 5f, rowTop + 4f, cellRight - 5f, rowBottom - 8f),
+                            24f, 24f, highlightPaint
+                        )
+                    }
+                }
+
+                if (isCloudCurtain) {
+                    val cBmp = if (rec != null) curtainOpenBmp else curtainClosedBmp
+                    if (cBmp != null) {
+                        val cwMax = colW - 6f
+                        val chMax = rowH - 18f
+                        val cs = min(cwMax / cBmp.width.coerceAtLeast(1), chMax / cBmp.height.coerceAtLeast(1))
+                        val cdw = cBmp.width * cs
+                        val cdh = cBmp.height * cs
+                        val cleft = cellCx - cdw * 0.5f
+                        val cbottom = rowBottom - 4f
+                        val ctop = cbottom - cdh
+                        canvas.drawBitmap(cBmp, null, RectF(cleft, ctop, cleft + cdw, cbottom), imgPaint)
+                    }
                 }
 
                 dayPaint.color = when {
@@ -299,40 +330,43 @@ object MonthlyPosterExporter {
                     colIdx == 6 -> saturdayColor
                     else -> inkPrimary
                 }
-                canvas.drawText(day.toString(), cellLeft + 14f, rowTop + 31f, dayPaint)
+                canvas.drawText(day.toString(), cellLeft + 12f, rowTop + 29f, dayPaint)
 
                 val wBmp = rec?.weatherKey?.let { weatherIcons[it] }
                 if (wBmp != null) {
                     canvas.drawBitmap(
                         wBmp,
                         null,
-                        RectF(cellRight - 36f, rowTop + 8f, cellRight - 10f, rowTop + 34f),
+                        RectF(cellRight - 36f, rowTop + 6f, cellRight - 8f, rowTop + 34f),
                         imgPaint
                     )
                 }
 
                 if (rec != null) {
                     loadRecordBitmap(rec, maxDim = 280)?.let { dayBmp ->
-                        val availW = colW - 14f
-                        val availH = rowH - 36f
+                        val availW = if (isCloudCurtain) colW * 0.68f else colW - 14f
+                        val availH = if (isCloudCurtain) rowH * 0.72f else rowH - 36f
                         val s = min(availW / dayBmp.width.coerceAtLeast(1), availH / dayBmp.height.coerceAtLeast(1))
                         val dw = dayBmp.width * s
                         val dh = dayBmp.height * s
-                        val cx = cellLeft + colW * 0.5f
-                        val dstLeft = cx - dw * 0.5f
-                        val dstBottom = lineY - 2f
+                        val dstLeft = cellCx - dw * 0.5f
+                        val dstBottom = if (isCloudCurtain) rowBottom - 20f else lineY - 2f
                         val dstTop = dstBottom - dh
 
-                        canvas.drawOval(
-                            RectF(cx - dw * 0.30f, dstBottom - 6f, cx + dw * 0.30f, dstBottom + 5f),
-                            footShadowPaint
-                        )
+                        if (!isCloudCurtain) {
+                            canvas.drawOval(
+                                RectF(cellCx - dw * 0.30f, dstBottom - 6f, cellCx + dw * 0.30f, dstBottom + 5f),
+                                footShadowPaint
+                            )
+                        }
                         canvas.drawBitmap(dayBmp, null, RectF(dstLeft, dstTop, dstLeft + dw, dstBottom), imgPaint)
                         dayBmp.recycle()
                     }
                 }
             }
         }
+        curtainClosedBmp?.recycle()
+        curtainOpenBmp?.recycle()
         weatherIcons.values.forEach { it?.recycle() }
 
         // Subtle footer signature

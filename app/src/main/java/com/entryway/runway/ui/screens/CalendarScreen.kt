@@ -263,41 +263,59 @@ fun CalendarScreen(
 
     var containerOriginWindow by remember { mutableStateOf(Offset.Zero) }
 
-    val paperCanvasId = rememberDrawableId("nb3_paper_canvas")
+    val isCloudCurtain = theme.id == "cloud_curtain"
+    val paperBgId = if (!isCloudCurtain) rememberDrawableId("nb3_paper_canvas") else 0
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    listOf(uiColors.bgTop, uiColors.bgBottom)
-                )
+                if (isCloudCurtain) Color(theme.palette.bgTop) else uiColors.bgTop
             )
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInWindow()
                 containerOriginWindow = Offset(b.left, b.top)
             }
     ) {
-        if (paperCanvasId != 0) {
-            Image(
-                painter = painterResource(id = paperCanvasId),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+        if (isCloudCurtain) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.36f)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFFD7ECF7), Color(0xFFEFF4EE), uiColors.bgTop)
+                        )
+                    )
+            )
+        } else {
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(0.42f)
+                    .background(Brush.verticalGradient(listOf(uiColors.bgTop, uiColors.bgBottom)))
             )
-        }
-        // Subtle sunlit watercolor wash synchronized with active theme
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.42f), Color.Transparent),
+            if (paperBgId != 0) {
+                Image(
+                    painter = painterResource(id = paperBgId),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(0.42f)
+                )
+            }
+            // Subtle sunlit watercolor wash synchronized with active non-sky themes
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.42f), Color.Transparent),
+                        center = Offset(size.width * 0.14f, size.height * 0.08f),
+                        radius = size.width * 0.72f
+                    ),
                     center = Offset(size.width * 0.14f, size.height * 0.08f),
                     radius = size.width * 0.72f
-                ),
-                center = Offset(size.width * 0.14f, size.height * 0.08f),
-                radius = size.width * 0.72f
-            )
+                )
+            }
         }
         Column(
             modifier = Modifier
@@ -528,7 +546,7 @@ fun CalendarScreen(
                 }
             }
 
-            // Full-bleed Frameless Living Storybook Stage
+            // Responsive Top Stage (32% weight so 5-6 calendar rows keep generous height on any device)
             SeasonalArtwallStage(
                 params = ArtwallStageParams(
                     seasonBgName = season.bgDrawableName,
@@ -555,13 +573,16 @@ fun CalendarScreen(
                     onSetStageMode(mode)
                 },
                 onStageLongPress = { day -> actionMenuDay = day },
-                onToggleStageCutoutStyle = onToggleStageCutoutStyle
+                onToggleStageCutoutStyle = onToggleStageCutoutStyle,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.32f)
             )
 
-            // Frameless Open-Canvas Calendar Grid (Zero Outer Card & Zero Cell Borders)
+            // Frameless Open-Canvas Calendar Grid (68% weight)
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.68f)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 2.dp)
             ) {
@@ -589,32 +610,34 @@ fun CalendarScreen(
                     }
                 }
 
-                // Hand-drawn wavy watercolor divider line below weekdays
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .padding(horizontal = 2.dp)
-                ) {
-                    val segs = 10
-                    val segW = size.width / segs
-                    val wavePath = Path().apply {
-                        moveTo(0f, size.height * 0.5f)
-                        for (i in 0 until segs) {
-                            val x1 = segW * (i + 0.5f)
-                            val x2 = segW * (i + 1f)
-                            val cy = if (i % 2 == 0) size.height * 0.9f else size.height * 0.1f
-                            quadraticTo(x1, cy, x2, size.height * 0.5f)
+                if (!isCloudCurtain) {
+                    // Hand-drawn wavy watercolor divider line below weekdays
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .padding(horizontal = 2.dp)
+                    ) {
+                        val segs = 10
+                        val segW = size.width / segs
+                        val wavePath = Path().apply {
+                            moveTo(0f, size.height * 0.5f)
+                            for (i in 0 until segs) {
+                                val x1 = segW * (i + 0.5f)
+                                val x2 = segW * (i + 1f)
+                                val cy = if (i % 2 == 0) size.height * 0.9f else size.height * 0.1f
+                                quadraticTo(x1, cy, x2, size.height * 0.5f)
+                            }
                         }
+                        drawPath(
+                            path = wavePath,
+                            color = uiColors.accentSoft.copy(alpha = 0.85f),
+                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
                     }
-                    drawPath(
-                        path = wavePath,
-                        color = uiColors.accentSoft.copy(alpha = 0.85f),
-                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                    )
                 }
 
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(if (isCloudCurtain) 4.dp else 2.dp))
 
                 val rowCount = ((season.leadingEmpty + season.daysInMonth + 6) / 7).coerceAtLeast(5)
                 val totalSlots = rowCount * 7
@@ -626,23 +649,27 @@ fun CalendarScreen(
                     "prop_backpack",
                     "prop_flowers"
                 )
-                val emptyPropMap = remember(season.yearMonth, season.leadingEmpty, season.daysInMonth) {
-                    val emptySlots = (0 until totalSlots).filter { s ->
-                        val d = s - season.leadingEmpty + 1
-                        d < 1 || d > season.daysInMonth
+                val emptyPropMap = remember(season.yearMonth, season.leadingEmpty, season.daysInMonth, isCloudCurtain) {
+                    if (isCloudCurtain) {
+                        emptyMap()
+                    } else {
+                        val emptySlots = (0 until totalSlots).filter { s ->
+                            val d = s - season.leadingEmpty + 1
+                            d < 1 || d > season.daysInMonth
+                        }
+                        val chosenSlot = emptySlots.lastOrNull()
+                        if (chosenSlot != null) {
+                            val pick = (season.monthNum + chosenSlot) % miniPropNames.size
+                            mapOf(chosenSlot to miniPropNames[pick])
+                        } else emptyMap()
                     }
-                    val chosenSlot = emptySlots.lastOrNull()
-                    if (chosenSlot != null) {
-                        val pick = (season.monthNum + chosenSlot) % miniPropNames.size
-                        mapOf(chosenSlot to miniPropNames[pick])
-                    } else emptyMap()
                 }
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCloudCurtain) 4.dp else 3.dp)
                 ) {
                     for (rowIdx in 0 until rowCount) {
                         Box(
@@ -650,16 +677,18 @@ fun CalendarScreen(
                                 .weight(1f)
                                 .fillMaxWidth()
                         ) {
-                            // Whisper-thin weekly runway ground line
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val lineY = size.height - 2.dp.toPx()
-                                drawLine(
-                                    color = uiColors.inkSecondary.copy(alpha = 0.16f),
-                                    start = Offset(4.dp.toPx(), lineY),
-                                    end = Offset(size.width - 4.dp.toPx(), lineY),
-                                    strokeWidth = 1.2.dp.toPx(),
-                                    cap = StrokeCap.Round
-                                )
+                            if (!isCloudCurtain) {
+                                // Whisper-thin weekly runway ground line
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val lineY = size.height - 2.dp.toPx()
+                                    drawLine(
+                                        color = uiColors.inkSecondary.copy(alpha = 0.16f),
+                                        start = Offset(4.dp.toPx(), lineY),
+                                        end = Offset(size.width - 4.dp.toPx(), lineY),
+                                        strokeWidth = 1.2.dp.toPx(),
+                                        cap = StrokeCap.Round
+                                    )
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxSize(),
@@ -1698,21 +1727,27 @@ private fun CalendarDayCell(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
         label = "cellLift"
     )
+    val isCloudCurtain = themeId == "cloud_curtain"
+    val highlightGlow = isSelected || isDropTarget || isProcessingBgCutout
     val highlightWash = when {
+        isCloudCurtain -> Color.Transparent
         isDropTarget || isProcessingBgCutout -> uiColors.accentSoft.copy(alpha = 0.45f)
         isSelected -> uiColors.accentSoft.copy(alpha = 0.36f)
         else -> Color.Transparent
     }
     val cellShape = if (themeId == "pixel") RoundedCornerShape(6.dp) else RoundedCornerShape(14.dp)
+    val closedCurtainId = rememberDrawableId("cloud_curtain_closed")
+    val openCurtainId = rememberDrawableId("cloud_curtain_open")
 
     Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = selectLift
                 scaleY = selectLift
-                if (isSelected) {
-                    translationX = tiltX * 2.2.dp.toPx()
-                    translationY = tiltY * 1.4.dp.toPx()
+                if (isSelected || isCloudCurtain) {
+                    val mult = if (isSelected) 2.2f else 1.1f
+                    translationX = tiltX * mult.dp.toPx()
+                    translationY = tiltY * (mult * 0.65f).dp.toPx()
                 }
             }
             .onGloballyPositioned { coords ->
@@ -1754,11 +1789,40 @@ private fun CalendarDayCell(
                 .alpha(if (isDraggingSource) 0.35f else 1f)
                 .padding(horizontal = 2.dp, vertical = 2.dp)
         ) {
+            if (isCloudCurtain && highlightGlow) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(uiColors.accentSoft.copy(alpha = 0.58f), Color.Transparent),
+                            center = Offset(size.width * 0.5f, size.height * 0.54f),
+                            radius = size.minDimension * 0.56f
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.54f),
+                        radius = size.minDimension * 0.56f
+                    )
+                }
+            }
+
+            if (isCloudCurtain) {
+                val curtainRes = if (record != null) openCurtainId else closedCurtainId
+                if (curtainRes != 0) {
+                    Image(
+                        painter = painterResource(id = curtainRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxSize()
+                            .padding(top = 8.dp, bottom = 1.dp)
+                    )
+                }
+            }
+
             // Hand-lettered day numeral with zero square border/box
             Text(
                 text = day.toString(),
                 fontFamily = StorybookHandFont,
-                fontSize = 13.5.sp,
+                fontSize = if (isCloudCurtain) 13.sp else 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = when {
                     isSelected -> uiColors.accentPrimary
@@ -1768,7 +1832,7 @@ private fun CalendarDayCell(
                 },
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 3.dp, top = 0.dp)
+                    .padding(start = 2.dp, top = 0.dp)
             )
 
             if (record != null && !isProcessingBgCutout && !isDropTarget && record.weatherKey != null) {
@@ -1787,8 +1851,8 @@ private fun CalendarDayCell(
                         contentDescription = record.weatherLabel,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 2.dp, end = 2.dp)
-                            .size(11.dp)
+                            .padding(top = 1.dp, end = 2.dp)
+                            .size(if (isCloudCurtain) 14.dp else 11.dp)
                     )
                 }
             }
@@ -1830,25 +1894,35 @@ private fun CalendarDayCell(
             }
 
             if (record != null) {
-                // Soft painted ground shadow right under feet on the weekly runway line
-                Canvas(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 1.dp)
-                        .fillMaxWidth(0.60f)
-                        .height(5.dp)
-                ) {
-                    drawOval(color = uiColors.inkPrimary.copy(alpha = 0.14f))
+                if (!isCloudCurtain) {
+                    // Soft painted ground shadow right under feet on the weekly runway line
+                    Canvas(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 1.dp)
+                            .fillMaxWidth(0.60f)
+                            .height(5.dp)
+                    ) {
+                        drawOval(color = uiColors.inkPrimary.copy(alpha = 0.14f))
+                    }
                 }
                 OutfitRecordVisual(
                     record = record,
                     contentDescription = "${day}일 코디",
                     contentScale = if (record.saveType == SaveType.CUTOUT) ContentScale.Fit else ContentScale.Crop,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 2.dp)
-                        .fillMaxWidth(0.95f)
-                        .fillMaxHeight((0.86f * scale).coerceIn(0.1f, 1.0f))
+                    modifier = if (isCloudCurtain) {
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
+                            .fillMaxWidth(0.72f)
+                            .fillMaxHeight((0.76f * scale).coerceIn(0.1f, 0.92f))
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 2.dp)
+                            .fillMaxWidth(0.95f)
+                            .fillMaxHeight((0.86f * scale).coerceIn(0.1f, 1.0f))
+                    }
                 )
             } else if (isSelected && selectedWeatherInfo?.tempC != null) {
                 val selWeatherIcon = rememberDrawableId(
@@ -1860,26 +1934,28 @@ private fun CalendarDayCell(
                         else -> "ic_weather_sun"
                     }
                 )
-                Column(
+                Row(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(top = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 2.dp, bottom = 1.dp)
+                        .background(uiColors.bgTop.copy(alpha = 0.80f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (selWeatherIcon != 0) {
                         Image(
                             painter = painterResource(selWeatherIcon),
                             contentDescription = selectedWeatherInfo.weatherLabel,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                     Text(
                         text = "${selectedWeatherInfo.tempC}°",
                         fontFamily = StorybookHandFont,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = uiColors.inkSecondary,
+                        color = uiColors.inkPrimary,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1916,7 +1992,8 @@ private fun SeasonalArtwallStage(
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
     onStageLongPress: (Int) -> Unit,
-    onToggleStageCutoutStyle: (Int) -> Unit
+    onToggleStageCutoutStyle: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val seasonBgName = params.seasonBgName
     val theme = params.theme
@@ -1996,12 +2073,11 @@ private fun SeasonalArtwallStage(
     val bgZoom = 1.07f + (meta.parallaxZoom - 1f) * t
     val rackBlurDp = lerpFloat(meta.rackFocusStartBlurDp, meta.rackFocusEndBlurDp, t)
 
+    val isCloudCurtain = theme.id == "cloud_curtain"
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9.2f)
+        modifier = modifier
             .clip(RoundedCornerShape(0.dp))
-            .background(uiColors.bgTop)
+            .background(if (isCloudCurtain) Color.Transparent else uiColors.bgTop)
             .combinedClickable(
                 onClick = {
                     if (isParadePlaying) {
@@ -2025,77 +2101,106 @@ private fun SeasonalArtwallStage(
             } else {
                 Modifier
             }
-            Image(
-                painter = painterResource(id = bgRes),
-                contentDescription = "${theme.name} 현관 무대",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(blurModifier)
-                    .graphicsLayer {
-                        scaleX = bgZoom
-                        scaleY = bgZoom
-                        translationX = parallaxShiftXPx
-                        translationY = parallaxShiftYPx
-                    }
-            )
+            if (isCloudCurtain) {
+                Image(
+                    painter = painterResource(id = bgRes),
+                    contentDescription = "${theme.name} 현관 무대",
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(blurModifier)
+                        .graphicsLayer {
+                            translationX = tilt.x * 8.dp.toPx()
+                            translationY = tilt.y * 4.dp.toPx()
+                        }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.18f)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, uiColors.bgTop)
+                            )
+                        )
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = bgRes),
+                    contentDescription = "${theme.name} 현관 무대",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(blurModifier)
+                        .graphicsLayer {
+                            scaleX = bgZoom
+                            scaleY = bgZoom
+                            translationX = parallaxShiftXPx
+                            translationY = parallaxShiftYPx
+                        }
+                )
+            }
         }
 
-        // Layer 1.5: Warm morning sunbeam tint synced with active theme
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.14f), Color.Transparent),
-                        center = Offset(120f, 60f),
-                        radius = 750f
-                    )
-                )
-        )
-
-        // Seamless vertical paper-fade overlays so top illustration melts invisibly into the sketchbook canvas
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.11f)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(uiColors.bgTop.copy(alpha = 0.85f), Color.Transparent)
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.28f)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            uiColors.bgTop.copy(alpha = 0.72f),
-                            uiColors.bgTop
+        if (!isCloudCurtain) {
+            // Layer 1.5: Warm morning sunbeam tint synced with active theme
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.14f), Color.Transparent),
+                            center = Offset(120f, 60f),
+                            radius = 750f
                         )
                     )
-                )
-        )
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(22.dp)
-                .align(Alignment.BottomCenter)
-        ) {
-            val horizon = Path().apply {
-                moveTo(18.dp.toPx(), size.height * 0.68f)
-                quadraticTo(size.width * 0.5f, size.height * 0.14f, size.width - 18.dp.toPx(), size.height * 0.72f)
-            }
-            drawPath(
-                path = horizon,
-                color = uiColors.inkSecondary.copy(alpha = 0.22f),
-                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
             )
+
+            // Seamless vertical paper-fade overlays so top illustration melts invisibly into the sketchbook canvas
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.11f)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(uiColors.bgTop.copy(alpha = 0.85f), Color.Transparent)
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.28f)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                uiColors.bgTop.copy(alpha = 0.72f),
+                                uiColors.bgTop
+                            )
+                        )
+                    )
+            )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .align(Alignment.BottomCenter)
+            ) {
+                val horizon = Path().apply {
+                    moveTo(18.dp.toPx(), size.height * 0.68f)
+                    quadraticTo(size.width * 0.5f, size.height * 0.14f, size.width - 18.dp.toPx(), size.height * 0.72f)
+                }
+                drawPath(
+                    path = horizon,
+                    color = uiColors.inkSecondary.copy(alpha = 0.22f),
+                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
         }
 
         // Layer 2 (Mid): Character Floor Stage
@@ -2275,18 +2380,40 @@ private fun SeasonalArtwallStage(
         }
 
         // Layer 5: Minimal top-corner weather & airy mode icons
-        StageWeatherThemeIcon(
-            weatherKey = weatherKey,
-            themeId = theme.id,
-            accentColor = uiColors.accentPrimary,
-            inkColor = uiColors.inkPrimary,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .size(26.dp)
-                .semantics { contentDescription = "선택 날짜 날씨" }
-                .clickable { onCycleWeather() }
+        val stageWeatherRes = rememberDrawableId(
+            when (weatherKey) {
+                "sun" -> "ic_weather_sun"
+                "cloud" -> "ic_weather_cloud"
+                "rain" -> "ic_weather_rain"
+                "snow" -> "ic_weather_snow"
+                else -> "ic_weather_sun"
+            }
         )
+        if (isCloudCurtain && stageWeatherRes != 0) {
+            Image(
+                painter = painterResource(id = stageWeatherRes),
+                contentDescription = "선택 날짜 날씨",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .size(30.dp)
+                    .clickable { onCycleWeather() }
+            )
+        } else {
+            StageWeatherThemeIcon(
+                weatherKey = weatherKey,
+                themeId = theme.id,
+                accentColor = uiColors.accentPrimary,
+                inkColor = uiColors.inkPrimary,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .size(26.dp)
+                    .semantics { contentDescription = "선택 날짜 날씨" }
+                    .clickable { onCycleWeather() }
+            )
+        }
 
         Surface(
             shape = RoundedCornerShape(999.dp),
