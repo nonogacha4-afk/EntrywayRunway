@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -558,13 +559,14 @@ fun CalendarScreen(
                 onToggleStageCutoutStyle = onToggleStageCutoutStyle,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.36f)
+                    .aspectRatio(16f / 9.2f)
+                    .heightIn(max = 265.dp)
             )
 
             // Frameless Open-Canvas Calendar Grid (Zero Outer Card & Zero Cell Borders)
             Column(
                 modifier = Modifier
-                    .weight(0.64f)
+                    .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 2.dp)
             ) {
@@ -2028,7 +2030,8 @@ private fun SeasonalArtwallStage(
             )
     ) {
         if (mp != null) {
-            // Option A: True 5-Layer Multiplane Pop-Up Diorama (L0 Far Sky -> L1 Hills -> L2 Path -> L3 Hero -> L4 Blurred FG -> L5 God Rays)
+            // Option A: True 5-Layer Multiplane Pop-Up Diorama with 100% 2.5D tilt depth + 3D camera perspective
+            val camDistPx = 14f * density.density
             if (mpL0Id != 0) {
                 Image(
                     painter = painterResource(id = mpL0Id),
@@ -2038,10 +2041,13 @@ private fun SeasonalArtwallStage(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.12f
-                            scaleY = 1.12f
-                            translationX = -tilt.x * 4.dp.toPx()
-                            translationY = -tilt.y * 2.5.dp.toPx()
+                            cameraDistance = camDistPx
+                            rotationY = tilt.x * 4.5f
+                            rotationX = -tilt.y * 3.0f
+                            scaleX = 1.08f
+                            scaleY = 1.08f
+                            translationX = -tilt.x * 5.dp.toPx()
+                            translationY = -tilt.y * 3.dp.toPx()
                         }
                 )
             }
@@ -2054,10 +2060,13 @@ private fun SeasonalArtwallStage(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.14f
-                            scaleY = 1.14f
-                            translationX = -tilt.x * 11.dp.toPx()
-                            translationY = -tilt.y * 5.dp.toPx()
+                            cameraDistance = camDistPx
+                            rotationY = tilt.x * 4.5f
+                            rotationX = -tilt.y * 3.0f
+                            scaleX = 1.11f
+                            scaleY = 1.11f
+                            translationX = -tilt.x * 16.dp.toPx()
+                            translationY = -tilt.y * 7.dp.toPx()
                         }
                 )
             }
@@ -2070,10 +2079,13 @@ private fun SeasonalArtwallStage(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.15f
-                            scaleY = 1.15f
-                            translationX = -tilt.x * 18.dp.toPx()
-                            translationY = -tilt.y * 8.dp.toPx()
+                            cameraDistance = camDistPx
+                            rotationY = tilt.x * 4.5f
+                            rotationX = -tilt.y * 3.0f
+                            scaleX = 1.14f
+                            scaleY = 1.14f
+                            translationX = -tilt.x * 28.dp.toPx()
+                            translationY = -tilt.y * 11.dp.toPx()
                         }
                 )
             }
@@ -2172,7 +2184,7 @@ private fun SeasonalArtwallStage(
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
                             val stageHPx = with(density) { maxHeight.toPx() }
-                            val dollTiltXPx = with(density) { (tilt.x * (if (mp != null) 6.0f else 4.0f)).dp.toPx() }
+                            val dollTiltXPx = with(density) { (tilt.x * (if (mp != null) 8.0f else 4.0f)).dp.toPx() }
                             val dollTiltYPx = with(density) { (tilt.y * 2.0f).dp.toPx() }
                             PaperDollStand(
                                 record = heroRecord,
@@ -2301,8 +2313,8 @@ private fun SeasonalArtwallStage(
 
         // Layer 4 (Multiplane Near Foreground IN FRONT OF Hero): opposite large parallax + optical bokeh
         if (mp != null && mpL4Id != 0) {
-            val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && mp.nearBlurDp > 0.05f) {
-                Modifier.blur(mp.nearBlurDp.dp)
+            val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier.blur(1.1.dp)
             } else {
                 Modifier
             }
@@ -2315,10 +2327,13 @@ private fun SeasonalArtwallStage(
                     .fillMaxSize()
                     .then(fgBlurMod)
                     .graphicsLayer {
-                        scaleX = 1.18f
-                        scaleY = 1.18f
-                        translationX = tilt.x * 28.dp.toPx()
-                        translationY = tilt.y * 14.dp.toPx()
+                        cameraDistance = 14f * density.density
+                        rotationY = tilt.x * 4.5f
+                        rotationX = -tilt.y * 3.0f
+                        scaleX = 1.12f
+                        scaleY = 1.12f
+                        translationX = tilt.x * 46.dp.toPx()
+                        translationY = tilt.y * 18.dp.toPx()
                     }
             )
         }
@@ -2329,8 +2344,8 @@ private fun SeasonalArtwallStage(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        rotationZ = tilt.x * 3.5f
-                        translationX = tilt.x * 14.dp.toPx()
+                        rotationZ = tilt.x * 5.5f
+                        translationX = tilt.x * 22.dp.toPx()
                     }
             ) {
                 val rayColor = Color(mp.godRayColorArgb)

@@ -39,9 +39,9 @@ fun rememberTiltParallax(): State<Offset> {
 
         var smoothX = 0f
         var smoothY = 0f
-        val alpha = 0.10f
+        val alpha = 0.18f
         val baselineY = 6.5f
-        val tiltRange = 4.2f
+        val tiltRange = 2.4f
         var registered = false
 
         val listener = object : SensorEventListener {
