@@ -553,7 +553,7 @@ fun CalendarScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val collapsedStageH = (maxWidth * 11.4f / 16f).coerceAtMost(292.dp)
+                val collapsedStageH = (maxWidth * 12.0f / 16f).coerceAtMost(308.dp)
                 val expandedStageH = (maxHeight - 52.dp).coerceAtLeast(collapsedStageH)
                 val currentStageH = lerp(collapsedStageH, expandedStageH, expandProgress)
                 val calAlpha = (1f - expandProgress * 1.45f).coerceIn(0f, 1f)
@@ -2148,11 +2148,12 @@ private fun SeasonalArtwallStage(
                 }
             )
     ) {
-        val targetWinAspect = lerpFloat(16f / 11.4f, 1.0f, params.expandProgress)
+        val targetWinAspect = lerpFloat(16f / 12.0f, 3f / 5f, params.expandProgress)
         val availW = maxWidth
         val availH = maxHeight
-        val winW = if (availW > availH * targetWinAspect) availH * targetWinAspect else availW
-        val winH = if (winW / targetWinAspect > availH) availH else winW / targetWinAspect
+        val isWideViewport = availW > availH * (if (params.isExpanded) 0.72f else targetWinAspect + 0.08f)
+        val winW = if (isWideViewport) (availH * targetWinAspect).coerceAtMost(availW) else availW
+        val winH = if (isWideViewport) availH else (availW / targetWinAspect).coerceAtMost(availH).let { if (params.expandProgress > 0.7f) availH else it }
         val isFramedWindow = winW < availW - 2.dp || winH < availH - 2.dp
         val windowShape = RoundedCornerShape(if (isFramedWindow) 20.dp else 0.dp)
         val windowMod = Modifier
@@ -2347,7 +2348,7 @@ private fun SeasonalArtwallStage(
         }
 
         // Layer 2 (Mid): Character Floor Stage (locked to collapsed world height so expanding doesn't zoom cutout)
-        val refStageH = (maxWidth * 11.4f / 16f).coerceAtMost(292.dp)
+        val refStageH = (maxWidth * 12.0f / 16f).coerceAtMost(308.dp)
         val refStageHPx = with(density) { refStageH.toPx() }
         Box(
             modifier = Modifier
