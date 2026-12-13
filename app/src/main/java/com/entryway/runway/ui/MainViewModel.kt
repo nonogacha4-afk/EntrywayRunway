@@ -133,7 +133,7 @@ sealed interface UpdateUiState {
 data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
     val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
-    val calendarThemeId: String = "cloud_curtain",
+    val calendarThemeId: String = "nb3_storybook",
     val isStageCutoutStylized: Boolean = false,
     val isStylizingStageCutout: Boolean = false,
     val styledStageBitmap: Bitmap? = null,
@@ -298,7 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         MainUiState(
-            calendarThemeId = "cloud_curtain",
+            calendarThemeId = "nb3_storybook",
             datePresets = defaultPresets,
             dateStart = today.minusDays(6),
             dateEnd = today,
@@ -373,7 +373,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1
             st.copy(
                 activeYearMonth = nextYm,
-                calendarThemeId = "cloud_curtain",
+                calendarThemeId = pickRandomThemeId(st.calendarThemeId),
                 weatherType = nextSeason.defaultWeather,
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
                 isStageCutoutStylized = false,
@@ -393,7 +393,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1
             st.copy(
                 activeYearMonth = nextYm,
-                calendarThemeId = "cloud_curtain",
+                calendarThemeId = pickRandomThemeId(st.calendarThemeId),
                 weatherType = nextSeason.defaultWeather,
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
                 isStageCutoutStylized = false,
@@ -421,7 +421,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedDay = day,
-                calendarThemeId = "cloud_curtain",
+                calendarThemeId = pickRandomThemeId(it.calendarThemeId),
                 isStageCutoutStylized = false,
                 isStylizingStageCutout = false,
                 styledStageBitmap = null

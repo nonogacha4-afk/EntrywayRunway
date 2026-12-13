@@ -59,47 +59,6 @@ data class CalendarThemeSpec(
 
 val CalendarThemeCatalog: List<CalendarThemeSpec> = listOf(
     CalendarThemeSpec(
-        id = "cloud_curtain",
-        name = "몽글 구름 커튼",
-        subtitle = "파스텔 하늘 구름 커튼을 열면 짠! 나타나는 까꿍 달력",
-        drawableName = "nb3_cloud_stage",
-        previewDrawableName = "nb3_cloud_stage",
-        composition = StageCompositionMeta(
-            compositionTag = "햇살 구름 산책",
-            startXFrac = 0.36f,
-            startYFrac = 0.88f,
-            startScale = 0.86f,
-            endXFrac = 0.50f,
-            endYFrac = 0.90f,
-            endScale = 1.00f,
-            durationMs = 1200,
-            cadence = MotionCadence.CINEMATIC_SMOOTH,
-            lightDirX = 0.32f,
-            shadowColorArgb = 0xFF5D4A3E,
-            parallaxShiftDp = 10f,
-            parallaxZoom = 1.04f,
-            rackFocusStartBlurDp = 0.8f,
-            rackFocusEndBlurDp = 0f
-        ),
-        palette = CalendarThemePalette(
-            bgTop = 0xFFFAF7EE,
-            bgBottom = 0xFFFAF7EE,
-            cardBase = 0xFFFFFDF8,
-            cardRecorded = 0xFFFFF8E8,
-            cardSelected = 0xFFFCE2AE,
-            accentPrimary = 0xFFD68C6B,
-            accentSoft = 0xFFFCE2AE,
-            borderSubtle = 0xFFE9DFCE,
-            stageFrame = 0xFFDCCBB4,
-            inkPrimary = 0xFF5D4A3E,
-            inkSecondary = 0xFF8C7A6B,
-            sundayColor = 0xFFD4726A,
-            saturdayColor = 0xFF6B92B3,
-            sunbeamTint = 0xFFFFF4CC,
-            useSerifTypography = false
-        )
-    ),
-    CalendarThemeSpec(
         id = "nb3_storybook",
         name = "나노바나나 동화책",
         subtitle = "무경계 수채화 언덕 위 매일의 현관 산책",
