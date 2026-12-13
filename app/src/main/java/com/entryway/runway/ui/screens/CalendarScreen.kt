@@ -2148,76 +2148,135 @@ private fun SeasonalArtwallStage(
                 }
             )
     ) {
-        val mpContentScale = if (params.isExpanded && maxWidth > maxHeight * 0.72f) ContentScale.Fit else ContentScale.Crop
-        val layerAlign = BiasAlignment(0f, 0.38f * (1f - params.expandProgress))
+        val isWideExpanded = params.isExpanded && maxWidth > maxHeight * 0.78f
+        val windowShape = if (isWideExpanded) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
+        val windowMod = if (isWideExpanded) {
+            Modifier
+                .align(Alignment.Center)
+                .width((maxHeight * 0.68f).coerceAtMost(maxWidth))
+                .fillMaxHeight()
+                .clip(windowShape)
+                .border(1.dp, uiColors.accentSoft.copy(alpha = 0.45f), windowShape)
+        } else {
+            Modifier
+                .fillMaxSize()
+                .clip(windowShape)
+        }
 
-        if (mp != null) {
-            // Option A: True 9:16 Shadow-Box Pop-Up Diorama (unveils vertically with 0% zoom-in + DoF optics)
-            val camDistPx = 12f * density.density
-            if (mpL0Id != 0) {
-                Image(
-                    painter = painterResource(id = mpL0Id),
-                    contentDescription = "${theme.name} 원경 하늘",
-                    contentScale = mpContentScale,
-                    alignment = layerAlign,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            cameraDistance = camDistPx
-                            rotationY = tilt.x * 5.2f
-                            rotationX = -tilt.y * 3.2f
-                            scaleX = 1.20f
-                            scaleY = 1.20f
-                            translationX = -tilt.x * 40.dp.toPx()
-                            translationY = -tilt.y * 16.dp.toPx()
-                        }
-                )
-            }
-            if (mpL1Id != 0) {
-                val hillsBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Modifier.blur(0.6.dp)
-                } else {
-                    Modifier
+        BoxWithConstraints(modifier = windowMod) {
+            val winW = with(density) { maxWidth.toPx() }
+            val winH = with(density) { maxHeight.toPx() }
+            val layerAlign = BiasAlignment(0f, 0.36f * (1f - params.expandProgress))
+
+            // Restrained GPU micro-motion: slow breeze sway on L4, gentle meadow breath on L2, soft drift on L0
+            val microInf = rememberInfiniteTransition(label = "diorama_micro_motion")
+            val isBreezy = weatherKey == "cloud" || weatherKey == "rain"
+            val swayPeriod = if (isBreezy) 2600 else 4200
+            val fgSwayDeg by microInf.animateFloat(
+                initialValue = -1.2f,
+                targetValue = 1.2f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = swayPeriod, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "fg_sway_deg"
+            )
+            val fgSwayDxDp by microInf.animateFloat(
+                initialValue = -2.5f,
+                targetValue = 2.5f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = swayPeriod, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "fg_sway_dx"
+            )
+            val meadowBreath by microInf.animateFloat(
+                initialValue = 1.03f,
+                targetValue = 1.038f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "meadow_breath"
+            )
+            val skyDriftDp by microInf.animateFloat(
+                initialValue = -3.0f,
+                targetValue = 3.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 6400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "sky_drift"
+            )
+
+            if (mp != null) {
+                // Option A: Clipped 2:3 Multiplane Shadow-Box with strict Overscan > Shift (0% exposed edges)
+                val camDistPx = 14f * density.density
+                if (mpL0Id != 0) {
+                    Image(
+                        painter = painterResource(id = mpL0Id),
+                        contentDescription = "${theme.name} 원경 하늘",
+                        contentScale = ContentScale.Crop,
+                        alignment = layerAlign,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                cameraDistance = camDistPx
+                                rotationY = tilt.x * 4.2f
+                                rotationX = -tilt.y * 2.6f
+                                scaleX = 1.13f
+                                scaleY = 1.13f
+                                translationX = -tilt.x * (winW * 0.050f) + skyDriftDp.dp.toPx()
+                                translationY = -tilt.y * (winH * 0.030f)
+                            }
+                    )
                 }
-                Image(
-                    painter = painterResource(id = mpL1Id),
-                    contentDescription = "${theme.name} 중원경 언덕",
-                    contentScale = mpContentScale,
-                    alignment = layerAlign,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(hillsBlurMod)
-                        .graphicsLayer {
-                            cameraDistance = camDistPx
-                            rotationY = tilt.x * 5.2f
-                            rotationX = -tilt.y * 3.2f
-                            scaleX = 1.14f
-                            scaleY = 1.14f
-                            translationX = -tilt.x * 20.dp.toPx()
-                            translationY = -tilt.y * 9.dp.toPx()
-                        }
-                )
-            }
-            if (mpL2Id != 0) {
-                Image(
-                    painter = painterResource(id = mpL2Id),
-                    contentDescription = "${theme.name} 중경 오솔길",
-                    contentScale = mpContentScale,
-                    alignment = layerAlign,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            cameraDistance = camDistPx
-                            rotationY = tilt.x * 5.2f
-                            rotationX = -tilt.y * 3.2f
-                            scaleX = 1.06f
-                            scaleY = 1.06f
-                            translationX = 0f
-                            translationY = 0f
-                        }
-                )
-            }
-        } else if (bgRes != 0) {
+                if (mpL1Id != 0) {
+                    val hillsBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.blur(0.6.dp)
+                    } else {
+                        Modifier
+                    }
+                    Image(
+                        painter = painterResource(id = mpL1Id),
+                        contentDescription = "${theme.name} 중원경 언덕",
+                        contentScale = ContentScale.Crop,
+                        alignment = layerAlign,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(hillsBlurMod)
+                            .graphicsLayer {
+                                cameraDistance = camDistPx
+                                rotationY = tilt.x * 4.2f
+                                rotationX = -tilt.y * 2.6f
+                                scaleX = 1.09f
+                                scaleY = 1.09f
+                                translationX = -tilt.x * (winW * 0.032f)
+                                translationY = -tilt.y * (winH * 0.020f)
+                            }
+                    )
+                }
+                if (mpL2Id != 0) {
+                    Image(
+                        painter = painterResource(id = mpL2Id),
+                        contentDescription = "${theme.name} 중경 오솔길",
+                        contentScale = ContentScale.Crop,
+                        alignment = layerAlign,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0.5f, 1.0f)
+                                cameraDistance = camDistPx
+                                rotationY = tilt.x * 4.2f
+                                rotationX = -tilt.y * 2.6f
+                                scaleX = 1.03f
+                                scaleY = meadowBreath
+                                translationX = 0f
+                                translationY = 0f
+                            }
+                    )
+                }
+            } else if (bgRes != 0) {
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && rackBlurDp > 0.05f && shouldChoreograph) {
                 Modifier.blur(rackBlurDp.dp)
             } else {
@@ -2238,19 +2297,6 @@ private fun SeasonalArtwallStage(
                     }
             )
         }
-
-        // Layer 1.5: Warm morning sunbeam tint synced with active theme
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(uiColors.sunbeamTint.copy(alpha = 0.14f), Color.Transparent),
-                        center = Offset(120f, 60f),
-                        radius = 750f
-                    )
-                )
-        )
 
         // Seamless vertical paper-fade overlays so top illustration melts invisibly into the sketchbook canvas
         Box(
@@ -2318,8 +2364,8 @@ private fun SeasonalArtwallStage(
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
-                            val dollTiltXPx = with(density) { (tilt.x * 10.0f).dp.toPx() }
-                            val dollTiltYPx = with(density) { (tilt.y * 4.0f).dp.toPx() }
+                            val dollTiltXPx = tilt.x * (winW * 0.018f)
+                            val dollTiltYPx = tilt.y * (winH * 0.010f)
                             PaperDollStand(
                                 record = heroRecord,
                                 contentDescription = "${activeDay}일 코디",
@@ -2445,9 +2491,9 @@ private fun SeasonalArtwallStage(
             }
         }
 
-        // Layer 4 (Multiplane Near Foreground Arch IN FRONT OF Hero): subtle paper cast shadow + optical bokeh
+        // Layer 4 (Multiplane Near Foreground Arch IN FRONT OF Hero): subtle cast shadow + optical bokeh + breeze sway
         if (mp != null && mpL4Id != 0) {
-            val camDistPxFg = 12f * density.density
+            val camDistPxFg = 14f * density.density
             val fgShadowBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Modifier.blur(3.0.dp)
             } else {
@@ -2456,7 +2502,7 @@ private fun SeasonalArtwallStage(
             Image(
                 painter = painterResource(id = mpL4Id),
                 contentDescription = null,
-                contentScale = mpContentScale,
+                contentScale = ContentScale.Crop,
                 alignment = layerAlign,
                 colorFilter = ColorFilter.tint(Color(0x223B2A1E)),
                 modifier = Modifier
@@ -2464,12 +2510,13 @@ private fun SeasonalArtwallStage(
                     .then(fgShadowBlurMod)
                     .graphicsLayer {
                         cameraDistance = camDistPxFg
-                        rotationY = tilt.x * 5.2f
-                        rotationX = -tilt.y * 3.2f
-                        scaleX = 1.18f
-                        scaleY = 1.18f
-                        translationX = tilt.x * 32.dp.toPx() + 4.dp.toPx()
-                        translationY = tilt.y * 12.dp.toPx() + 6.dp.toPx()
+                        rotationY = tilt.x * 4.2f
+                        rotationX = -tilt.y * 2.6f
+                        rotationZ = fgSwayDeg
+                        scaleX = 1.13f
+                        scaleY = 1.13f
+                        translationX = tilt.x * (winW * 0.044f) + fgSwayDxDp.dp.toPx() * 0.8f + 3.dp.toPx()
+                        translationY = tilt.y * (winH * 0.026f) + 5.dp.toPx()
                     }
             )
             val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -2480,56 +2527,31 @@ private fun SeasonalArtwallStage(
             Image(
                 painter = painterResource(id = mpL4Id),
                 contentDescription = null,
-                contentScale = mpContentScale,
+                contentScale = ContentScale.Crop,
                 alignment = layerAlign,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(fgBlurMod)
                     .graphicsLayer {
                         cameraDistance = camDistPxFg
-                        rotationY = tilt.x * 5.2f
-                        rotationX = -tilt.y * 3.2f
-                        scaleX = 1.18f
-                        scaleY = 1.18f
-                        translationX = tilt.x * 38.dp.toPx()
-                        translationY = tilt.y * 15.dp.toPx()
+                        rotationY = tilt.x * 4.2f
+                        rotationX = -tilt.y * 2.6f
+                        rotationZ = fgSwayDeg
+                        scaleX = 1.13f
+                        scaleY = 1.13f
+                        translationX = tilt.x * (winW * 0.050f) + fgSwayDxDp.dp.toPx()
+                        translationY = tilt.y * (winH * 0.030f)
                     }
             )
         }
 
-        // Layer 5 (Atmosphere): Illustrated Weather FX Overlay (+42dp foreground parallax) + Volumetric God Rays + Particles
+        // Layer 5 (Atmosphere): Illustrated Weather FX Overlay + Particles (no artificial God Rays)
         IllustratedWeatherOverlay(
             weatherKey = weatherKey,
             tiltX = tilt.x,
             tiltY = tilt.y,
             modifier = Modifier.fillMaxSize()
         )
-        if (mp != null) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        rotationZ = tilt.x * 5.5f
-                        translationX = tilt.x * 22.dp.toPx()
-                    }
-            ) {
-                val rayColor = Color(mp.godRayColorArgb)
-                val w = size.width
-                val h = size.height
-                drawLine(
-                    color = rayColor.copy(alpha = 0.22f),
-                    start = Offset(w * 0.10f, -h * 0.1f),
-                    end = Offset(w * 0.48f, h * 1.1f),
-                    strokeWidth = w * 0.13f
-                )
-                drawLine(
-                    color = rayColor.copy(alpha = 0.15f),
-                    start = Offset(w * 0.28f, -h * 0.1f),
-                    end = Offset(w * 0.68f, h * 1.1f),
-                    strokeWidth = w * 0.09f
-                )
-            }
-        }
         WeatherParticleCanvas(
             weatherKey = weatherKey,
             weather = weather,
@@ -2541,6 +2563,7 @@ private fun SeasonalArtwallStage(
                     translationY = tilt.y * 9.dp.toPx()
                 }
         )
+        }
 
         // Parade Day Tag pill while playing monthly parade
         if (isParadePlaying && paradeDay != null) {
