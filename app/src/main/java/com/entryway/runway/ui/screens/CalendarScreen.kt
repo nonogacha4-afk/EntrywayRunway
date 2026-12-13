@@ -49,8 +49,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -1420,6 +1422,7 @@ fun CalendarScreen(
                     modifier = Modifier
                         .padding(12.dp)
                         .fillMaxWidth()
+                        .heightIn(max = 560.dp)
                         .clickable(enabled = false) {}
                 ) {
                     Column(
@@ -1447,6 +1450,12 @@ fun CalendarScreen(
                             }
                         }
 
+                        Column(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = AppColors.CardBg,
@@ -1690,7 +1699,9 @@ fun CalendarScreen(
                                         Text(
                                             text = u.release.releaseNotes,
                                             fontSize = 11.5.sp,
-                                            color = AppColors.InkSecondary
+                                            color = AppColors.InkSecondary,
+                                            maxLines = 4,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -1711,6 +1722,7 @@ fun CalendarScreen(
                             is UpdateUiState.Error -> {
                                 Text(u.message, fontSize = 12.sp, color = AppColors.DangerRed)
                             }
+                        }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
