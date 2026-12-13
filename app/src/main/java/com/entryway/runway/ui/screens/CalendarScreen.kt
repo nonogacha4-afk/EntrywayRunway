@@ -13,8 +13,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -26,6 +31,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -105,6 +111,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.entryway.runway.R
 import com.entryway.runway.data.CalendarThemePalette
@@ -232,6 +239,12 @@ fun CalendarScreen(
     var actionMenuDay by remember { mutableStateOf<Int?>(null) }
     var pendingPickDate by remember { mutableStateOf<LocalDate?>(null) }
     var isParadePlaying by remember(season.yearMonth) { mutableStateOf(false) }
+    var isStageExpanded by remember { mutableStateOf(false) }
+    val expandProgress by animateFloatAsState(
+        targetValue = if (isStageExpanded) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "stage_expand"
+    )
 
     val datePhotoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -243,8 +256,9 @@ fun CalendarScreen(
         }
     }
 
-    BackHandler(enabled = showMonthPicker || showUpdateSheet || actionMenuDay != null || state.pendingDeleteDay != null || state.bgCutoutFailedDate != null) {
+    BackHandler(enabled = isStageExpanded || showMonthPicker || showUpdateSheet || actionMenuDay != null || state.pendingDeleteDay != null || state.bgCutoutFailedDate != null) {
         when {
+            isStageExpanded -> isStageExpanded = false
             showUpdateSheet -> showUpdateSheet = false
             showMonthPicker -> showMonthPicker = false
             actionMenuDay != null -> actionMenuDay = null
@@ -529,54 +543,141 @@ fun CalendarScreen(
                 }
             }
 
-            // Responsive Top Stage (36% weight -> zero clipping on foldable/tall screens)
-            SeasonalArtwallStage(
-                params = ArtwallStageParams(
-                    seasonBgName = season.bgDrawableName,
-                    theme = theme,
-                    uiColors = uiColors,
-                    tiltX = tilt.x,
-                    tiltY = tilt.y,
-                    weather = state.weatherType,
-                    weatherKey = resolvedWeatherKey,
-                    stageMode = state.stageMode,
-                    selectedDay = state.selectedDay,
-                    leadingEmpty = season.leadingEmpty,
-                    records = records,
-                    growthLineup = state.growthLineup(),
-                    isStageCutoutStylized = state.isStageCutoutStylized,
-                    isStylizingStageCutout = state.isStylizingStageCutout,
-                    styledStageBitmap = state.styledStageBitmap,
-                    isParadePlaying = isParadePlaying
-                ),
-                onStopParade = { isParadePlaying = false },
-                onCycleWeather = onCycleWeather,
-                onSelectStageMode = { mode ->
-                    isParadePlaying = false
-                    onSetStageMode(mode)
-                },
-                onStageLongPress = { day -> actionMenuDay = day },
-                onToggleStageCutoutStyle = onToggleStageCutoutStyle,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9.2f)
-                    .heightIn(max = 265.dp)
-            )
-
-            // Frameless Open-Canvas Calendar Grid (Zero Outer Card & Zero Cell Borders)
-            Column(
+            // Expandable 2.5D Diorama Stage + Open-Canvas Calendar Grid
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp)
             ) {
-                val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                val collapsedStageH = (maxWidth * 9.2f / 16f).coerceAtMost(265.dp)
+                val expandedStageH = (maxHeight - 52.dp).coerceAtLeast(collapsedStageH)
+                val currentStageH = lerp(collapsedStageH, expandedStageH, expandProgress)
+                val calAlpha = (1f - expandProgress * 1.45f).coerceIn(0f, 1f)
+                var stageDragAccumY by remember { mutableStateOf(0f) }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SeasonalArtwallStage(
+                        params = ArtwallStageParams(
+                            seasonBgName = season.bgDrawableName,
+                            theme = theme,
+                            uiColors = uiColors,
+                            tiltX = tilt.x,
+                            tiltY = tilt.y,
+                            weather = state.weatherType,
+                            weatherKey = resolvedWeatherKey,
+                            stageMode = state.stageMode,
+                            selectedDay = state.selectedDay,
+                            leadingEmpty = season.leadingEmpty,
+                            records = records,
+                            growthLineup = state.growthLineup(),
+                            isStageCutoutStylized = state.isStageCutoutStylized,
+                            isStylizingStageCutout = state.isStylizingStageCutout,
+                            styledStageBitmap = state.styledStageBitmap,
+                            isParadePlaying = isParadePlaying,
+                            isExpanded = isStageExpanded
+                        ),
+                        onStopParade = { isParadePlaying = false },
+                        onCycleWeather = onCycleWeather,
+                        onSelectStageMode = { mode ->
+                            isParadePlaying = false
+                            onSetStageMode(mode)
+                        },
+                        onStageLongPress = { day -> actionMenuDay = day },
+                        onToggleStageCutoutStyle = onToggleStageCutoutStyle,
+                        onToggleExpand = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isStageExpanded = !isStageExpanded
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(currentStageH)
+                            .pointerInput(isStageExpanded) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { stageDragAccumY = 0f },
+                                    onVerticalDrag = { _, dy -> stageDragAccumY += dy },
+                                    onDragEnd = {
+                                        if (!isStageExpanded && stageDragAccumY > 44f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            isStageExpanded = true
+                                        } else if (isStageExpanded && stageDragAccumY < -44f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            isStageExpanded = false
+                                        }
+                                        stageDragAccumY = 0f
+                                    },
+                                    onDragCancel = { stageDragAccumY = 0f }
+                                )
+                            }
+                    )
+
+                    if (expandProgress >= 0.88f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    isStageExpanded = false
+                                }
+                                .pointerInput(Unit) {
+                                    var acc = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { acc = 0f },
+                                        onVerticalDrag = { _, dy -> acc += dy },
+                                        onDragEnd = {
+                                            if (acc < -32f) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                isStageExpanded = false
+                                            }
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = uiColors.accentSoft.copy(alpha = 0.25f),
+                                border = BorderStroke(1.dp, uiColors.accentPrimary.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = "▲ ${season.monthNum}월 달력 펼치기",
+                                    fontFamily = StorybookHandFont,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = uiColors.inkPrimary,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        // Frameless Open-Canvas Calendar Grid (Zero Outer Card & Zero Cell Borders)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .alpha(calAlpha)
+                                .padding(horizontal = 12.dp, vertical = 2.dp)
+                        ) {
+                            val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(Unit) {
+                                        var acc = 0f
+                                        detectVerticalDragGestures(
+                                            onDragStart = { acc = 0f },
+                                            onVerticalDrag = { _, dy -> acc += dy },
+                                            onDragEnd = {
+                                                if (acc > 36f) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    isStageExpanded = true
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .padding(bottom = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                     weekdays.forEachIndexed { index, label ->
                         Text(
                             text = label,
@@ -786,6 +887,9 @@ fun CalendarScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
                     }
                 }
             }
@@ -1910,7 +2014,8 @@ private data class ArtwallStageParams(
     val isStageCutoutStylized: Boolean,
     val isStylizingStageCutout: Boolean,
     val styledStageBitmap: Bitmap?,
-    val isParadePlaying: Boolean
+    val isParadePlaying: Boolean,
+    val isExpanded: Boolean = false
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1922,6 +2027,7 @@ private fun SeasonalArtwallStage(
     onSelectStageMode: (StageViewMode) -> Unit,
     onStageLongPress: (Int) -> Unit,
     onToggleStageCutoutStyle: (Int) -> Unit,
+    onToggleExpand: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val seasonBgName = params.seasonBgName
@@ -2016,11 +2122,8 @@ private fun SeasonalArtwallStage(
                 onClick = {
                     if (isParadePlaying) {
                         onStopParade()
-                    } else if (shouldChoreograph) {
-                        onToggleStageCutoutStyle(bgRes)
-                        replayNonce++
                     } else {
-                        onCycleWeather()
+                        onToggleExpand()
                     }
                 },
                 onLongClick = {
@@ -2030,7 +2133,7 @@ private fun SeasonalArtwallStage(
             )
     ) {
         if (mp != null) {
-            // Option A: True 5-Layer Multiplane Pop-Up Diorama with 100% 2.5D tilt depth + 3D camera perspective
+            // Option A: True 5-Layer Multiplane Portal Optics Diorama (Sky furthest, Path+Hero anchored, FG closest)
             val camDistPx = 14f * density.density
             if (mpL0Id != 0) {
                 Image(
@@ -2044,10 +2147,10 @@ private fun SeasonalArtwallStage(
                             cameraDistance = camDistPx
                             rotationY = tilt.x * 4.5f
                             rotationX = -tilt.y * 3.0f
-                            scaleX = 1.08f
-                            scaleY = 1.08f
-                            translationX = -tilt.x * 5.dp.toPx()
-                            translationY = -tilt.y * 3.dp.toPx()
+                            scaleX = 1.24f
+                            scaleY = 1.24f
+                            translationX = -tilt.x * 36.dp.toPx()
+                            translationY = -tilt.y * 16.dp.toPx()
                         }
                 )
             }
@@ -2063,10 +2166,10 @@ private fun SeasonalArtwallStage(
                             cameraDistance = camDistPx
                             rotationY = tilt.x * 4.5f
                             rotationX = -tilt.y * 3.0f
-                            scaleX = 1.11f
-                            scaleY = 1.11f
-                            translationX = -tilt.x * 16.dp.toPx()
-                            translationY = -tilt.y * 7.dp.toPx()
+                            scaleX = 1.18f
+                            scaleY = 1.18f
+                            translationX = -tilt.x * 20.dp.toPx()
+                            translationY = -tilt.y * 9.dp.toPx()
                         }
                 )
             }
@@ -2082,10 +2185,10 @@ private fun SeasonalArtwallStage(
                             cameraDistance = camDistPx
                             rotationY = tilt.x * 4.5f
                             rotationX = -tilt.y * 3.0f
-                            scaleX = 1.14f
-                            scaleY = 1.14f
-                            translationX = -tilt.x * 28.dp.toPx()
-                            translationY = -tilt.y * 11.dp.toPx()
+                            scaleX = 1.12f
+                            scaleY = 1.12f
+                            translationX = 0f
+                            translationY = 0f
                         }
                 )
             }
@@ -2139,7 +2242,7 @@ private fun SeasonalArtwallStage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.28f)
+                .fillMaxHeight(if (params.isExpanded) 0.10f else 0.24f)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
@@ -2184,7 +2287,7 @@ private fun SeasonalArtwallStage(
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
                             val stageHPx = with(density) { maxHeight.toPx() }
-                            val dollTiltXPx = with(density) { (tilt.x * (if (mp != null) 8.0f else 4.0f)).dp.toPx() }
+                            val dollTiltXPx = with(density) { (tilt.x * 4.0f).dp.toPx() }
                             val dollTiltYPx = with(density) { (tilt.y * 2.0f).dp.toPx() }
                             PaperDollStand(
                                 record = heroRecord,
@@ -2330,15 +2433,21 @@ private fun SeasonalArtwallStage(
                         cameraDistance = 14f * density.density
                         rotationY = tilt.x * 4.5f
                         rotationX = -tilt.y * 3.0f
-                        scaleX = 1.12f
-                        scaleY = 1.12f
-                        translationX = tilt.x * 46.dp.toPx()
-                        translationY = tilt.y * 18.dp.toPx()
+                        scaleX = 1.16f
+                        scaleY = 1.16f
+                        translationX = tilt.x * 34.dp.toPx()
+                        translationY = tilt.y * 14.dp.toPx()
                     }
             )
         }
 
-        // Layer 5 (Atmosphere): Tilt-reactive volumetric God Rays + Weather particles
+        // Layer 5 (Atmosphere): Illustrated Weather FX Overlay (+42dp foreground parallax) + Volumetric God Rays + Particles
+        IllustratedWeatherOverlay(
+            weatherKey = weatherKey,
+            tiltX = tilt.x,
+            tiltY = tilt.y,
+            modifier = Modifier.fillMaxSize()
+        )
         if (mp != null) {
             Canvas(
                 modifier = Modifier
@@ -2466,6 +2575,26 @@ private fun SeasonalArtwallStage(
                     }
                 }
             }
+        }
+
+        // Bottom-right subtle Expand / Collapse 2.5D showcase pill
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = uiColors.bgTop.copy(alpha = 0.80f),
+            border = BorderStroke(1.dp, uiColors.accentPrimary.copy(alpha = 0.25f)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .clickable { onToggleExpand() }
+        ) {
+            Text(
+                text = if (params.isExpanded) "접기" else "크게 보기",
+                fontFamily = StorybookHandFont,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = uiColors.inkSecondary,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+            )
         }
 
         if (isStylizingStageCutout) {
@@ -2755,6 +2884,144 @@ private data class ParticleSpec(
     val vx: Float,
     var phase: Float
 )
+
+@Composable
+private fun IllustratedWeatherOverlay(
+    weatherKey: String,
+    tiltX: Float,
+    tiltY: Float,
+    modifier: Modifier = Modifier
+) {
+    val fxKind = when (weatherKey) {
+        "rain" -> "rain"
+        "snow" -> "snow"
+        "cloud" -> "cloud"
+        else -> "sun"
+    }
+    val resName = when (fxKind) {
+        "rain" -> "weather_fx_rain"
+        "snow" -> "weather_fx_snow"
+        "cloud" -> "weather_fx_wind"
+        else -> "weather_fx_sun"
+    }
+    val fxResId = rememberDrawableId(resName)
+    if (fxResId == 0) return
+
+    val density = LocalDensity.current
+    val camDistPx = 14f * density.density
+    val inf = rememberInfiniteTransition(label = "weather_fx_$fxKind")
+
+    when (fxKind) {
+        "sun" -> {
+            val pulseAlpha by inf.animateFloat(
+                initialValue = 0.62f,
+                targetValue = 0.88f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "sun_alpha"
+            )
+            val swayDeg by inf.animateFloat(
+                initialValue = -2.2f,
+                targetValue = 2.2f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "sun_rot"
+            )
+            Image(
+                painter = painterResource(id = fxResId),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = modifier.graphicsLayer {
+                    cameraDistance = camDistPx
+                    rotationY = tiltX * 4.5f
+                    rotationX = -tiltY * 3.0f
+                    rotationZ = swayDeg + tiltX * 4.0f
+                    scaleX = 1.18f
+                    scaleY = 1.18f
+                    translationX = tiltX * 42.dp.toPx()
+                    translationY = tiltY * 18.dp.toPx()
+                    alpha = pulseAlpha
+                }
+            )
+        }
+        "cloud" -> {
+            val windShift by inf.animateFloat(
+                initialValue = -26f,
+                targetValue = 26f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 4400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "wind_shift"
+            )
+            val windBob by inf.animateFloat(
+                initialValue = -4f,
+                targetValue = 4f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2900, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "wind_bob"
+            )
+            Image(
+                painter = painterResource(id = fxResId),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = modifier.graphicsLayer {
+                    cameraDistance = camDistPx
+                    rotationY = tiltX * 4.5f
+                    rotationX = -tiltY * 3.0f
+                    scaleX = 1.22f
+                    scaleY = 1.18f
+                    translationX = tiltX * 42.dp.toPx() + windShift.dp.toPx()
+                    translationY = tiltY * 18.dp.toPx() + windBob.dp.toPx()
+                    alpha = 0.88f
+                }
+            )
+        }
+        else -> {
+            val isRain = fxKind == "rain"
+            val phase by inf.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = if (isRain) 1350 else 3600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "${fxKind}_loop"
+            )
+            Box(modifier = modifier) {
+                listOf(0f, 0.5f).forEach { offset ->
+                    val t = (phase + offset) % 1f
+                    val fade = sin(t * Math.PI).toFloat().coerceIn(0f, 1f) * (if (isRain) 0.90f else 0.92f)
+                    val fallDxDp = if (isRain) (0.5f - t) * 14f else sin(t * 6.283f) * 9f
+                    val fallDyDp = (t - 0.5f) * (if (isRain) 36f else 28f)
+                    Image(
+                        painter = painterResource(id = fxResId),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                cameraDistance = camDistPx
+                                rotationY = tiltX * 4.5f
+                                rotationX = -tiltY * 3.0f
+                                scaleX = 1.20f
+                                scaleY = 1.20f
+                                translationX = tiltX * 42.dp.toPx() + fallDxDp.dp.toPx()
+                                translationY = tiltY * 18.dp.toPx() + fallDyDp.dp.toPx()
+                                alpha = fade
+                            }
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun WeatherParticleCanvas(
