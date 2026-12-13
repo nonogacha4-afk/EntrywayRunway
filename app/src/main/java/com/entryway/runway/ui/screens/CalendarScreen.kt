@@ -78,6 +78,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -551,7 +552,7 @@ fun CalendarScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                val collapsedStageH = (maxWidth * 9.2f / 16f).coerceAtMost(265.dp)
+                val collapsedStageH = (maxWidth * 10.0f / 16f).coerceAtMost(272.dp)
                 val expandedStageH = (maxHeight - 52.dp).coerceAtLeast(collapsedStageH)
                 val currentStageH = lerp(collapsedStageH, expandedStageH, expandProgress)
                 val calAlpha = (1f - expandProgress * 1.45f).coerceIn(0f, 1f)
@@ -576,7 +577,8 @@ fun CalendarScreen(
                             isStylizingStageCutout = state.isStylizingStageCutout,
                             styledStageBitmap = state.styledStageBitmap,
                             isParadePlaying = isParadePlaying,
-                            isExpanded = isStageExpanded
+                            isExpanded = isStageExpanded,
+                            expandProgress = expandProgress
                         ),
                         onStopParade = { isParadePlaying = false },
                         onCycleWeather = onCycleWeather,
@@ -2027,7 +2029,8 @@ private data class ArtwallStageParams(
     val isStylizingStageCutout: Boolean,
     val styledStageBitmap: Bitmap?,
     val isParadePlaying: Boolean,
-    val isExpanded: Boolean = false
+    val isExpanded: Boolean = false,
+    val expandProgress: Float = 0f
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -2126,7 +2129,7 @@ private fun SeasonalArtwallStage(
     val mpL2Id = if (mp != null) rememberDrawableId(mp.midPathDrawable) else 0
     val mpL4Id = if (mp != null) rememberDrawableId(mp.nearForegroundDrawable) else 0
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(0.dp))
             .background(uiColors.bgTop)
@@ -2144,25 +2147,28 @@ private fun SeasonalArtwallStage(
                 }
             )
     ) {
+        val mpContentScale = if (params.isExpanded && maxWidth > maxHeight * 0.72f) ContentScale.Fit else ContentScale.Crop
+        val layerAlign = BiasAlignment(0f, 0.38f * (1f - params.expandProgress))
+
         if (mp != null) {
-            // Option A: True 5-Layer Multiplane Portal Optics Diorama (Sky furthest, Path+Hero anchored, FG closest)
+            // Option A: True 9:16 Portrait Multiplane Portal Optics Diorama (unveils vertically with 0% zoom-in)
             val camDistPx = 14f * density.density
             if (mpL0Id != 0) {
                 Image(
                     painter = painterResource(id = mpL0Id),
                     contentDescription = "${theme.name} 원경 하늘",
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
+                    contentScale = mpContentScale,
+                    alignment = layerAlign,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             cameraDistance = camDistPx
                             rotationY = tilt.x * 4.5f
                             rotationX = -tilt.y * 3.0f
-                            scaleX = 1.24f
-                            scaleY = 1.24f
-                            translationX = -tilt.x * 36.dp.toPx()
-                            translationY = -tilt.y * 16.dp.toPx()
+                            scaleX = 1.16f
+                            scaleY = 1.16f
+                            translationX = -tilt.x * 32.dp.toPx()
+                            translationY = -tilt.y * 14.dp.toPx()
                         }
                 )
             }
@@ -2170,27 +2176,8 @@ private fun SeasonalArtwallStage(
                 Image(
                     painter = painterResource(id = mpL1Id),
                     contentDescription = "${theme.name} 중원경 언덕",
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.BottomCenter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            cameraDistance = camDistPx
-                            rotationY = tilt.x * 4.5f
-                            rotationX = -tilt.y * 3.0f
-                            scaleX = 1.18f
-                            scaleY = 1.18f
-                            translationX = -tilt.x * 20.dp.toPx()
-                            translationY = -tilt.y * 9.dp.toPx()
-                        }
-                )
-            }
-            if (mpL2Id != 0) {
-                Image(
-                    painter = painterResource(id = mpL2Id),
-                    contentDescription = "${theme.name} 중경 오솔길",
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.BottomCenter,
+                    contentScale = mpContentScale,
+                    alignment = layerAlign,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -2199,6 +2186,25 @@ private fun SeasonalArtwallStage(
                             rotationX = -tilt.y * 3.0f
                             scaleX = 1.12f
                             scaleY = 1.12f
+                            translationX = -tilt.x * 18.dp.toPx()
+                            translationY = -tilt.y * 8.dp.toPx()
+                        }
+                )
+            }
+            if (mpL2Id != 0) {
+                Image(
+                    painter = painterResource(id = mpL2Id),
+                    contentDescription = "${theme.name} 중경 오솔길",
+                    contentScale = mpContentScale,
+                    alignment = layerAlign,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            cameraDistance = camDistPx
+                            rotationY = tilt.x * 4.5f
+                            rotationX = -tilt.y * 3.0f
+                            scaleX = 1.06f
+                            scaleY = 1.06f
                             translationX = 0f
                             translationY = 0f
                         }
@@ -2254,7 +2260,7 @@ private fun SeasonalArtwallStage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(if (params.isExpanded) 0.10f else 0.24f)
+                .fillMaxHeight(if (params.isExpanded) 0.06f else 0.16f)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
@@ -2436,8 +2442,8 @@ private fun SeasonalArtwallStage(
             Image(
                 painter = painterResource(id = mpL4Id),
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.BottomCenter,
+                contentScale = mpContentScale,
+                alignment = layerAlign,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(fgBlurMod)
@@ -2445,10 +2451,10 @@ private fun SeasonalArtwallStage(
                         cameraDistance = 14f * density.density
                         rotationY = tilt.x * 4.5f
                         rotationX = -tilt.y * 3.0f
-                        scaleX = 1.16f
-                        scaleY = 1.16f
-                        translationX = tilt.x * 34.dp.toPx()
-                        translationY = tilt.y * 14.dp.toPx()
+                        scaleX = 1.14f
+                        scaleY = 1.14f
+                        translationX = tilt.x * 30.dp.toPx()
+                        translationY = tilt.y * 12.dp.toPx()
                     }
             )
         }
