@@ -2289,11 +2289,18 @@ private fun SeasonalArtwallStage(
             )
         }
 
-        // Layer 2 (Mid): Character Floor Stage
+        // Layer 2 (Mid): Character Floor Stage (locked to collapsed world height so expanding doesn't zoom cutout)
+        val refStageH = (maxWidth * 10.0f / 16f).coerceAtMost(272.dp)
+        val refStageHPx = with(density) { refStageH.toPx() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 6.dp),
+                .padding(
+                    start = 10.dp,
+                    end = 10.dp,
+                    top = 16.dp,
+                    bottom = lerp(6.dp, 32.dp, params.expandProgress)
+                ),
             contentAlignment = Alignment.BottomCenter
         ) {
             when {
@@ -2304,7 +2311,6 @@ private fun SeasonalArtwallStage(
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
-                            val stageHPx = with(density) { maxHeight.toPx() }
                             val dollTiltXPx = with(density) { (tilt.x * 4.0f).dp.toPx() }
                             val dollTiltYPx = with(density) { (tilt.y * 2.0f).dp.toPx() }
                             PaperDollStand(
@@ -2324,11 +2330,11 @@ private fun SeasonalArtwallStage(
                                     onStageLongPress(activeDay)
                                 },
                                 modifier = Modifier
-                                    .fillMaxHeight(0.86f)
+                                    .height(refStageH * 0.86f)
                                     .graphicsLayer {
                                         transformOrigin = TransformOrigin(0.5f, 1.0f)
                                         translationX = (curXFrac - 0.50f) * stageWPx + dollTiltXPx
-                                        translationY = (curYFrac - 0.96f) * stageHPx + dollTiltYPx
+                                        translationY = (curYFrac - 0.96f) * refStageHPx + dollTiltYPx
                                         scaleX = curScale
                                         scaleY = curScale
                                     }
@@ -2370,7 +2376,7 @@ private fun SeasonalArtwallStage(
                                         contentDescription = "${d}일 코디",
                                         landingKey = "${d}_${rec.cutoutPath ?: rec.originalPath}",
                                         phaseOffset = idx * 1.15f,
-                                        modifier = Modifier.weight(1f, fill = false).fillMaxHeight(0.76f)
+                                        modifier = Modifier.weight(1f, fill = false).height(refStageH * 0.76f)
                                     )
                                 }
                             }
@@ -2409,7 +2415,7 @@ private fun SeasonalArtwallStage(
                                         record = rec,
                                         landingKey = "${label}_${rec.cutoutPath ?: rec.originalPath}",
                                         phaseOffset = idx * 1.15f,
-                                        modifier = Modifier.fillMaxHeight(0.76f)
+                                        modifier = Modifier.height(refStageH * 0.76f)
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
