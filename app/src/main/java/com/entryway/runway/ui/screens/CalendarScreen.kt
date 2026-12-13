@@ -89,6 +89,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -2148,11 +2149,11 @@ private fun SeasonalArtwallStage(
             )
     ) {
         val mpContentScale = if (params.isExpanded && maxWidth > maxHeight * 0.72f) ContentScale.Fit else ContentScale.Crop
-        val layerAlign = BiasAlignment(0f, 0.38f * (1f - params.expandProgress))
+        val layerAlign = BiasAlignment(0f, 0.46f * (1f - params.expandProgress))
 
         if (mp != null) {
-            // Option A: True 9:16 Portrait Multiplane Portal Optics Diorama (unveils vertically with 0% zoom-in)
-            val camDistPx = 14f * density.density
+            // Option A: True 9:16 Shadow-Box Pop-Up Diorama (unveils vertically with 0% zoom-in + DoF optics)
+            val camDistPx = 12f * density.density
             if (mpL0Id != 0) {
                 Image(
                     painter = painterResource(id = mpL0Id),
@@ -2163,16 +2164,21 @@ private fun SeasonalArtwallStage(
                         .fillMaxSize()
                         .graphicsLayer {
                             cameraDistance = camDistPx
-                            rotationY = tilt.x * 4.5f
-                            rotationX = -tilt.y * 3.0f
-                            scaleX = 1.16f
-                            scaleY = 1.16f
-                            translationX = -tilt.x * 32.dp.toPx()
-                            translationY = -tilt.y * 14.dp.toPx()
+                            rotationY = tilt.x * 5.2f
+                            rotationX = -tilt.y * 3.2f
+                            scaleX = 1.20f
+                            scaleY = 1.20f
+                            translationX = -tilt.x * 40.dp.toPx()
+                            translationY = -tilt.y * 16.dp.toPx()
                         }
                 )
             }
             if (mpL1Id != 0) {
+                val hillsBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Modifier.blur(0.6.dp)
+                } else {
+                    Modifier
+                }
                 Image(
                     painter = painterResource(id = mpL1Id),
                     contentDescription = "${theme.name} 중원경 언덕",
@@ -2180,14 +2186,15 @@ private fun SeasonalArtwallStage(
                     alignment = layerAlign,
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(hillsBlurMod)
                         .graphicsLayer {
                             cameraDistance = camDistPx
-                            rotationY = tilt.x * 4.5f
-                            rotationX = -tilt.y * 3.0f
-                            scaleX = 1.12f
-                            scaleY = 1.12f
-                            translationX = -tilt.x * 18.dp.toPx()
-                            translationY = -tilt.y * 8.dp.toPx()
+                            rotationY = tilt.x * 5.2f
+                            rotationX = -tilt.y * 3.2f
+                            scaleX = 1.14f
+                            scaleY = 1.14f
+                            translationX = -tilt.x * 20.dp.toPx()
+                            translationY = -tilt.y * 9.dp.toPx()
                         }
                 )
             }
@@ -2201,8 +2208,8 @@ private fun SeasonalArtwallStage(
                         .fillMaxSize()
                         .graphicsLayer {
                             cameraDistance = camDistPx
-                            rotationY = tilt.x * 4.5f
-                            rotationX = -tilt.y * 3.0f
+                            rotationY = tilt.x * 5.2f
+                            rotationX = -tilt.y * 3.2f
                             scaleX = 1.06f
                             scaleY = 1.06f
                             translationX = 0f
@@ -2311,8 +2318,8 @@ private fun SeasonalArtwallStage(
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
-                            val dollTiltXPx = with(density) { (tilt.x * 4.0f).dp.toPx() }
-                            val dollTiltYPx = with(density) { (tilt.y * 2.0f).dp.toPx() }
+                            val dollTiltXPx = with(density) { (tilt.x * 10.0f).dp.toPx() }
+                            val dollTiltYPx = with(density) { (tilt.y * 4.0f).dp.toPx() }
                             PaperDollStand(
                                 record = heroRecord,
                                 contentDescription = "${activeDay}일 코디",
@@ -2438,10 +2445,35 @@ private fun SeasonalArtwallStage(
             }
         }
 
-        // Layer 4 (Multiplane Near Foreground IN FRONT OF Hero): opposite large parallax + optical bokeh
+        // Layer 4 (Multiplane Near Foreground Arch IN FRONT OF Hero): subtle paper cast shadow + optical bokeh
         if (mp != null && mpL4Id != 0) {
+            val camDistPxFg = 12f * density.density
+            val fgShadowBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier.blur(3.0.dp)
+            } else {
+                Modifier
+            }
+            Image(
+                painter = painterResource(id = mpL4Id),
+                contentDescription = null,
+                contentScale = mpContentScale,
+                alignment = layerAlign,
+                colorFilter = ColorFilter.tint(Color(0x223B2A1E)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(fgShadowBlurMod)
+                    .graphicsLayer {
+                        cameraDistance = camDistPxFg
+                        rotationY = tilt.x * 5.2f
+                        rotationX = -tilt.y * 3.2f
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                        translationX = tilt.x * 32.dp.toPx() + 4.dp.toPx()
+                        translationY = tilt.y * 12.dp.toPx() + 6.dp.toPx()
+                    }
+            )
             val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(1.1.dp)
+                Modifier.blur(1.8.dp)
             } else {
                 Modifier
             }
@@ -2454,13 +2486,13 @@ private fun SeasonalArtwallStage(
                     .fillMaxSize()
                     .then(fgBlurMod)
                     .graphicsLayer {
-                        cameraDistance = 14f * density.density
-                        rotationY = tilt.x * 4.5f
-                        rotationX = -tilt.y * 3.0f
-                        scaleX = 1.14f
-                        scaleY = 1.14f
-                        translationX = tilt.x * 30.dp.toPx()
-                        translationY = tilt.y * 12.dp.toPx()
+                        cameraDistance = camDistPxFg
+                        rotationY = tilt.x * 5.2f
+                        rotationX = -tilt.y * 3.2f
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                        translationX = tilt.x * 38.dp.toPx()
+                        translationY = tilt.y * 15.dp.toPx()
                     }
             )
         }
@@ -2932,7 +2964,7 @@ private fun IllustratedWeatherOverlay(
     if (fxResId == 0) return
 
     val density = LocalDensity.current
-    val camDistPx = 14f * density.density
+    val camDistPx = 12f * density.density
     val inf = rememberInfiniteTransition(label = "weather_fx_$fxKind")
 
     when (fxKind) {
@@ -2961,12 +2993,12 @@ private fun IllustratedWeatherOverlay(
                 contentScale = ContentScale.Crop,
                 modifier = modifier.graphicsLayer {
                     cameraDistance = camDistPx
-                    rotationY = tiltX * 4.5f
-                    rotationX = -tiltY * 3.0f
+                    rotationY = tiltX * 5.2f
+                    rotationX = -tiltY * 3.2f
                     rotationZ = swayDeg + tiltX * 4.0f
                     scaleX = 1.18f
                     scaleY = 1.18f
-                    translationX = tiltX * 42.dp.toPx()
+                    translationX = tiltX * 46.dp.toPx()
                     translationY = tiltY * 18.dp.toPx()
                     alpha = pulseAlpha
                 }
@@ -2997,11 +3029,11 @@ private fun IllustratedWeatherOverlay(
                 contentScale = ContentScale.Crop,
                 modifier = modifier.graphicsLayer {
                     cameraDistance = camDistPx
-                    rotationY = tiltX * 4.5f
-                    rotationX = -tiltY * 3.0f
+                    rotationY = tiltX * 5.2f
+                    rotationX = -tiltY * 3.2f
                     scaleX = 1.22f
                     scaleY = 1.18f
-                    translationX = tiltX * 42.dp.toPx() + windShift.dp.toPx()
+                    translationX = tiltX * 46.dp.toPx() + windShift.dp.toPx()
                     translationY = tiltY * 18.dp.toPx() + windBob.dp.toPx()
                     alpha = 0.88f
                 }
@@ -3032,11 +3064,11 @@ private fun IllustratedWeatherOverlay(
                             .fillMaxSize()
                             .graphicsLayer {
                                 cameraDistance = camDistPx
-                                rotationY = tiltX * 4.5f
-                                rotationX = -tiltY * 3.0f
+                                rotationY = tiltX * 5.2f
+                                rotationX = -tiltY * 3.2f
                                 scaleX = 1.20f
                                 scaleY = 1.20f
-                                translationX = tiltX * 42.dp.toPx() + fallDxDp.dp.toPx()
+                                translationX = tiltX * 46.dp.toPx() + fallDxDp.dp.toPx()
                                 translationY = tiltY * 18.dp.toPx() + fallDyDp.dp.toPx()
                                 alpha = fade
                             }
