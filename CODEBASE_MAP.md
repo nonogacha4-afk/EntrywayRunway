@@ -1,11 +1,11 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Auto-indexed Line Map (`v4.4.0`, `versionCode = 43`). Refresh after edits with:
+> Auto-indexed Line Map (`v4.5.0`, `versionCode = 44`). Refresh after edits with:
 > `powershell -ExecutionPolicy Bypass -File scripts/update-map.ps1`
 
 ## Build, Scripts & Resources
 - `gradle/libs.versions.toml` — Version catalog (AGP, Kotlin, Compose BOM, CameraX, ONNX Runtime, ML Kit, MediaPipe, Coil)
-- `app/build.gradle.kts` — App config & dependencies (`v4.4.0` / `versionCode 43`)
+- `app/build.gradle.kts` — App config & dependencies (`v4.5.0` / `versionCode 44`)
 - `app/src/main/AndroidManifest.xml` — `largeHeap`, ML Kit metadata, FileProvider
 - `scripts/update-map.ps1` — Automatic Kotlin symbol & line-number indexer
 - `app/src/main/res/drawable-nodpi/` — Google Flow art assets (`ic_launcher_foreground.png`, `ic_cutout_scissors.png`, `ic_settings_gear.png`)

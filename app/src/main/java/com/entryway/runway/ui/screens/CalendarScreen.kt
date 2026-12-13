@@ -2149,7 +2149,7 @@ private fun SeasonalArtwallStage(
             )
     ) {
         val mpContentScale = if (params.isExpanded && maxWidth > maxHeight * 0.72f) ContentScale.Fit else ContentScale.Crop
-        val layerAlign = BiasAlignment(0f, 0.46f * (1f - params.expandProgress))
+        val layerAlign = BiasAlignment(0f, 0.38f * (1f - params.expandProgress))
 
         if (mp != null) {
             // Option A: True 9:16 Shadow-Box Pop-Up Diorama (unveils vertically with 0% zoom-in + DoF optics)
