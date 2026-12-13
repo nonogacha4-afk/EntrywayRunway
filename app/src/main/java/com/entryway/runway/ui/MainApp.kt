@@ -134,7 +134,9 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                     onMinimizeBgCutout = viewModel::minimizeBgCutoutModal,
                     onRefreshCalendarWeather = viewModel::refreshCalendarSelectedDayWeather,
                     onToggleStageCutoutStyle = viewModel::toggleStageCutoutStyle,
-                    onShareMonthlyPoster = viewModel::exportAndShareMonthlyPoster
+                    onShareMonthlyPoster = viewModel::exportAndShareMonthlyPoster,
+                    onSetCalendarBgMode = viewModel::setCalendarBgMode,
+                    onSelectCalendarTheme = viewModel::selectCalendarTheme
                 )
                 MainTab.CAMERA -> CameraScreen(
                     state = state,

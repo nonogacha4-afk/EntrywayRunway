@@ -31,6 +31,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -118,6 +120,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.entryway.runway.R
+import com.entryway.runway.data.CalendarThemeCatalog
 import com.entryway.runway.data.CalendarThemePalette
 import com.entryway.runway.data.CalendarThemeSpec
 import com.entryway.runway.data.MotionCadence
@@ -127,6 +130,7 @@ import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
 import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.media.LocationWeatherInfo
+import com.entryway.runway.ui.CalendarBgMode
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.UpdateUiState
 import com.entryway.runway.ui.components.CutoutScanningOverlay
@@ -217,7 +221,9 @@ fun CalendarScreen(
     onMinimizeBgCutout: () -> Unit,
     onRefreshCalendarWeather: () -> Unit = {},
     onToggleStageCutoutStyle: (Int) -> Unit = {},
-    onShareMonthlyPoster: ((Uri) -> Unit) -> Unit = {}
+    onShareMonthlyPoster: ((Uri) -> Unit) -> Unit = {},
+    onSetCalendarBgMode: (CalendarBgMode) -> Unit = {},
+    onSelectCalendarTheme: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1469,6 +1475,110 @@ fun CalendarScreen(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "배경 테마 설정",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.InkPrimary
+                                    )
+                                    Text(
+                                        text = state.currentCalendarTheme.name,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AppColors.Terracotta
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CalendarBgMode.entries.forEach { bgMode ->
+                                        val selected = state.calendarBgMode == bgMode
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) AppColors.Terracotta else AppColors.BgPaper,
+                                            border = if (selected) null else BorderStroke(1.dp, AppColors.BorderHairline),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onSetCalendarBgMode(bgMode) }
+                                        ) {
+                                            Text(
+                                                text = bgMode.label,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) Color.White else AppColors.InkPrimary,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = if (state.calendarBgMode == CalendarBgMode.RANDOM) {
+                                        "날짜·월을 바꿀 때마다 배경이 랜덤 변경돼요. 아래 테마를 누르면 지정 모드로 고정됩니다."
+                                    } else {
+                                        "선택한 배경을 날짜·월과 상관없이 계속 유지해요."
+                                    },
+                                    fontSize = 10.5.sp,
+                                    color = AppColors.InkSecondary
+                                )
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    CalendarThemeCatalog.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            pair.forEach { spec ->
+                                                val active = state.calendarThemeId == spec.id
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = if (active) AppColors.Terracotta.copy(alpha = 0.14f) else AppColors.BgPaper,
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (active) AppColors.Terracotta else AppColors.BorderHairline
+                                                    ),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clickable { onSelectCalendarTheme(spec.id) }
+                                                ) {
+                                                    Text(
+                                                        text = spec.name,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (active) AppColors.Terracotta else AppColors.InkPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (pair.size == 1) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = AppColors.CardBg,
+                            border = BorderStroke(1.dp, AppColors.BorderHairline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Text(
                                     text = "누끼 방식 · 스티커 설정",
                                     fontSize = 12.5.sp,
@@ -2168,10 +2278,30 @@ private fun SeasonalArtwallStage(
                 }
             )
 
-        BoxWithConstraints(modifier = windowMod) {
+        var panOffsetX by remember(params.isExpanded) { mutableStateOf(0f) }
+        val animPanX by animateFloatAsState(
+            targetValue = panOffsetX,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+            label = "panorama_pan_x"
+        )
+        val viewX = (tilt.x + animPanX).coerceIn(-1f, 1f)
+
+        BoxWithConstraints(
+            modifier = windowMod.pointerInput(params.isExpanded) {
+                if (params.isExpanded) {
+                    detectHorizontalDragGestures { _, dragAmount ->
+                        panOffsetX = (panOffsetX - dragAmount / 170f).coerceIn(-1f, 1f)
+                    }
+                }
+            }
+        ) {
             val winW = with(density) { maxWidth.toPx() }
             val winH = with(density) { maxHeight.toPx() }
-            val layerAlign = BiasAlignment(0f, -0.04f * (1f - params.expandProgress))
+            val panoSize = maxOf(maxWidth, maxHeight)
+            val centerShiftY = -winH * 0.022f * (1f - params.expandProgress)
+            val ampFrac = lerpFloat(0.085f, 0.25f, params.expandProgress)
+            val panBasePx = -viewX * winW * ampFrac
+            val baseScale = lerpFloat(1.34f, 1.06f, params.expandProgress)
 
             // Restrained GPU micro-motion: slow breeze sway on L4, gentle meadow breath on L2, soft drift on L0
             val microInf = rememberInfiniteTransition(label = "diorama_micro_motion")
@@ -2196,8 +2326,8 @@ private fun SeasonalArtwallStage(
                 label = "fg_sway_dx"
             )
             val meadowBreath by microInf.animateFloat(
-                initialValue = 1.03f,
-                targetValue = 1.038f,
+                initialValue = 1.0f,
+                targetValue = 1.008f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Reverse
@@ -2215,49 +2345,51 @@ private fun SeasonalArtwallStage(
             )
 
             if (mp != null) {
-                // Option A: Clipped 2:3 Multiplane Shadow-Box with strict Overscan > Shift (0% exposed edges)
+                // Option A: 1.67x Wide Panorama 2.5D Shadow-Box (tilt + drag glide cleanly across left/right hidden wings)
                 val camDistPx = 14f * density.density
                 if (mpL0Id != 0) {
                     Image(
                         painter = painterResource(id = mpL0Id),
                         contentDescription = "${theme.name} 원경 하늘",
-                        contentScale = ContentScale.Crop,
-                        alignment = layerAlign,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxSize()
+                            .align(Alignment.Center)
+                            .requiredSize(panoSize)
                             .graphicsLayer {
                                 cameraDistance = camDistPx
-                                rotationY = tilt.x * 4.2f
+                                rotationY = viewX * 4.2f
                                 rotationX = -tilt.y * 2.6f
-                                scaleX = 1.13f
-                                scaleY = 1.13f
-                                translationX = -tilt.x * (winW * 0.050f) + skyDriftDp.dp.toPx()
-                                translationY = -tilt.y * (winH * 0.030f)
+                                scaleX = baseScale + 0.04f
+                                scaleY = baseScale + 0.04f
+                                translationX = panBasePx * 0.72f + skyDriftDp.dp.toPx()
+                                translationY = centerShiftY - tilt.y * (winH * 0.024f)
                             }
                     )
                 }
                 if (mpL1Id != 0) {
                     val hillsBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.blur(0.6.dp)
+                        Modifier.blur(0.4.dp)
                     } else {
                         Modifier
                     }
                     Image(
                         painter = painterResource(id = mpL1Id),
                         contentDescription = "${theme.name} 중원경 언덕",
-                        contentScale = ContentScale.Crop,
-                        alignment = layerAlign,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxSize()
+                            .align(Alignment.Center)
+                            .requiredSize(panoSize)
                             .then(hillsBlurMod)
                             .graphicsLayer {
                                 cameraDistance = camDistPx
-                                rotationY = tilt.x * 4.2f
+                                rotationY = viewX * 4.2f
                                 rotationX = -tilt.y * 2.6f
-                                scaleX = 1.09f
-                                scaleY = 1.09f
-                                translationX = -tilt.x * (winW * 0.032f)
-                                translationY = -tilt.y * (winH * 0.020f)
+                                scaleX = baseScale + 0.02f
+                                scaleY = baseScale + 0.02f
+                                translationX = panBasePx * 0.86f
+                                translationY = centerShiftY - tilt.y * (winH * 0.014f)
                             }
                     )
                 }
@@ -2265,19 +2397,19 @@ private fun SeasonalArtwallStage(
                     Image(
                         painter = painterResource(id = mpL2Id),
                         contentDescription = "${theme.name} 중경 오솔길",
-                        contentScale = ContentScale.Crop,
-                        alignment = layerAlign,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxSize()
+                            .align(Alignment.Center)
+                            .requiredSize(panoSize)
                             .graphicsLayer {
-                                transformOrigin = TransformOrigin(0.5f, 1.0f)
                                 cameraDistance = camDistPx
-                                rotationY = tilt.x * 4.2f
+                                rotationY = viewX * 4.2f
                                 rotationX = -tilt.y * 2.6f
-                                scaleX = 1.03f
-                                scaleY = meadowBreath
-                                translationX = 0f
-                                translationY = 0f
+                                scaleX = baseScale
+                                scaleY = baseScale * meadowBreath
+                                translationX = panBasePx * 1.00f
+                                translationY = centerShiftY
                             }
                     )
                 }
@@ -2369,7 +2501,7 @@ private fun SeasonalArtwallStage(
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
-                            val dollTiltXPx = tilt.x * (winW * 0.018f)
+                            val dollTiltXPx = panBasePx + tilt.x * (winW * 0.015f)
                             val dollTiltYPx = tilt.y * (winH * 0.010f)
                             PaperDollStand(
                                 record = heroRecord,
@@ -2507,45 +2639,47 @@ private fun SeasonalArtwallStage(
             Image(
                 painter = painterResource(id = mpL4Id),
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = layerAlign,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.Center,
                 colorFilter = ColorFilter.tint(Color(0x223B2A1E)),
                 modifier = Modifier
-                    .fillMaxSize()
+                    .align(Alignment.Center)
+                    .requiredSize(panoSize)
                     .then(fgShadowBlurMod)
                     .graphicsLayer {
                         cameraDistance = camDistPxFg
-                        rotationY = tilt.x * 4.2f
+                        rotationY = viewX * 4.2f
                         rotationX = -tilt.y * 2.6f
                         rotationZ = fgSwayDeg
-                        scaleX = 1.13f
-                        scaleY = 1.13f
-                        translationX = tilt.x * (winW * 0.044f) + fgSwayDxDp.dp.toPx() * 0.8f + 3.dp.toPx()
-                        translationY = tilt.y * (winH * 0.026f) + 5.dp.toPx()
+                        scaleX = baseScale + 0.05f
+                        scaleY = baseScale + 0.05f
+                        translationX = panBasePx * 1.15f + fgSwayDxDp.dp.toPx() * 0.8f + 3.dp.toPx()
+                        translationY = centerShiftY + tilt.y * (winH * 0.022f) + 5.dp.toPx()
                     }
             )
             val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(1.8.dp)
+                Modifier.blur(1.6.dp)
             } else {
                 Modifier
             }
             Image(
                 painter = painterResource(id = mpL4Id),
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = layerAlign,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .align(Alignment.Center)
+                    .requiredSize(panoSize)
                     .then(fgBlurMod)
                     .graphicsLayer {
                         cameraDistance = camDistPxFg
-                        rotationY = tilt.x * 4.2f
+                        rotationY = viewX * 4.2f
                         rotationX = -tilt.y * 2.6f
                         rotationZ = fgSwayDeg
-                        scaleX = 1.13f
-                        scaleY = 1.13f
-                        translationX = tilt.x * (winW * 0.050f) + fgSwayDxDp.dp.toPx()
-                        translationY = tilt.y * (winH * 0.030f)
+                        scaleX = baseScale + 0.05f
+                        scaleY = baseScale + 0.05f
+                        translationX = panBasePx * 1.18f + fgSwayDxDp.dp.toPx()
+                        translationY = centerShiftY + tilt.y * (winH * 0.024f)
                     }
             )
         }

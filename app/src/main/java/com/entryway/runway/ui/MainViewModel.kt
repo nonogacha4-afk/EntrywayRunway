@@ -1,6 +1,7 @@
 package com.entryway.runway.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -130,10 +131,16 @@ sealed interface UpdateUiState {
     data class Error(val message: String) : UpdateUiState
 }
 
+enum class CalendarBgMode(val label: String) {
+    RANDOM("랜덤 모드"),
+    PINNED("지정 모드")
+}
+
 data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
     val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
     val calendarThemeId: String = "doodle",
+    val calendarBgMode: CalendarBgMode = CalendarBgMode.PINNED,
     val isStageCutoutStylized: Boolean = false,
     val isStylizingStageCutout: Boolean = false,
     val styledStageBitmap: Bitmap? = null,
@@ -283,6 +290,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val scanner = GalleryScanner(application)
     private val locationWeatherService = LocationWeatherService(application)
     private val cutoutStylizer = ThemeCutoutStylizer(application)
+    private val prefs = application.getSharedPreferences("entryway_prefs", Context.MODE_PRIVATE)
+    private val savedBgMode = CalendarBgMode.entries.firstOrNull {
+        it.name == prefs.getString("calendar_bg_mode", CalendarBgMode.PINNED.name)
+    } ?: CalendarBgMode.PINNED
+    private val savedThemeId = prefs.getString("calendar_pinned_theme_id", "doodle")
+        ?.takeIf { id -> CalendarThemeCatalog.any { it.id == id } } ?: "doodle"
 
     private val today = LocalDate.now()
     private val shortFmt = DateTimeFormatter.ofPattern("MM.dd")
@@ -296,9 +309,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun pickRandomThemeId(excludeId: String? = null): String =
         CalendarThemeCatalog.filter { it.id != excludeId }.ifEmpty { CalendarThemeCatalog }.random().id
 
+    private fun nextCalendarThemeId(st: MainUiState): String =
+        if (st.calendarBgMode == CalendarBgMode.RANDOM) pickRandomThemeId(st.calendarThemeId) else st.calendarThemeId
+
     private val _uiState = MutableStateFlow(
         MainUiState(
-            calendarThemeId = "doodle",
+            calendarThemeId = savedThemeId,
+            calendarBgMode = savedBgMode,
             datePresets = defaultPresets,
             dateStart = today.minusDays(6),
             dateEnd = today,
@@ -373,7 +390,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1
             st.copy(
                 activeYearMonth = nextYm,
-                calendarThemeId = pickRandomThemeId(st.calendarThemeId),
+                calendarThemeId = nextCalendarThemeId(st),
                 weatherType = nextSeason.defaultWeather,
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
                 isStageCutoutStylized = false,
@@ -393,7 +410,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val defaultSel = if (nextYm == nowYm) LocalDate.now().dayOfMonth else 1
             st.copy(
                 activeYearMonth = nextYm,
-                calendarThemeId = pickRandomThemeId(st.calendarThemeId),
+                calendarThemeId = nextCalendarThemeId(st),
                 weatherType = nextSeason.defaultWeather,
                 selectedDay = defaultSel.coerceAtMost(nextSeason.daysInMonth),
                 isStageCutoutStylized = false,
@@ -421,7 +438,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedDay = day,
-                calendarThemeId = pickRandomThemeId(it.calendarThemeId),
+                calendarThemeId = nextCalendarThemeId(it),
                 isStageCutoutStylized = false,
                 isStylizingStageCutout = false,
                 styledStageBitmap = null
@@ -1597,7 +1614,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeTab = MainTab.CALENDAR,
                 activeYearMonth = targetYm,
-                calendarThemeId = pickRandomThemeId(it.calendarThemeId),
+                calendarThemeId = nextCalendarThemeId(it),
                 weatherType = seasonForYearMonth(targetYm).defaultWeather,
                 selectedDay = day,
                 isStageCutoutStylized = false,
@@ -2139,6 +2156,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ==========================================
     // IN-APP UPDATER
     // ==========================================
+
+    fun setCalendarBgMode(mode: CalendarBgMode) {
+        prefs.edit().putString("calendar_bg_mode", mode.name).apply()
+        _uiState.update { st ->
+            val nextId = if (mode == CalendarBgMode.RANDOM) pickRandomThemeId(st.calendarThemeId) else st.calendarThemeId
+            if (mode == CalendarBgMode.PINNED) {
+                prefs.edit().putString("calendar_pinned_theme_id", nextId).apply()
+            }
+            st.copy(calendarBgMode = mode, calendarThemeId = nextId)
+        }
+    }
+
+    fun selectCalendarTheme(themeId: String) {
+        val resolved = findCalendarTheme(themeId).id
+        prefs.edit()
+            .putString("calendar_bg_mode", CalendarBgMode.PINNED.name)
+            .putString("calendar_pinned_theme_id", resolved)
+            .apply()
+        stylizeJob?.cancel()
+        _uiState.update {
+            it.copy(
+                calendarBgMode = CalendarBgMode.PINNED,
+                calendarThemeId = resolved,
+                isStageCutoutStylized = false,
+                isStylizingStageCutout = false,
+                styledStageBitmap = null
+            )
+        }
+    }
 
     fun setCutoutMode(mode: CutoutMode) {
         val ready = SubjectCutoutEngine.isModelDownloadedForMode(getApplication(), mode)
