@@ -133,7 +133,7 @@ sealed interface UpdateUiState {
 data class MainUiState(
     val activeTab: MainTab = MainTab.CALENDAR,
     val activeYearMonth: YearMonth = clampYearMonth(YearMonth.now()),
-    val calendarThemeId: String = "nb3_storybook",
+    val calendarThemeId: String = "doodle",
     val isStageCutoutStylized: Boolean = false,
     val isStylizingStageCutout: Boolean = false,
     val styledStageBitmap: Bitmap? = null,
@@ -298,7 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         MainUiState(
-            calendarThemeId = "nb3_storybook",
+            calendarThemeId = "doodle",
             datePresets = defaultPresets,
             dateStart = today.minusDays(6),
             dateEnd = today,

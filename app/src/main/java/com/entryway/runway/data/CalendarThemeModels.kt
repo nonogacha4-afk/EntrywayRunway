@@ -47,6 +47,15 @@ data class CalendarThemePalette(
     val useSerifTypography: Boolean
 )
 
+data class MultiplaneDioramaSpec(
+    val farSkyDrawable: String,
+    val distantHillsDrawable: String,
+    val midPathDrawable: String,
+    val nearForegroundDrawable: String,
+    val godRayColorArgb: Long = 0xFFFFF2B8,
+    val nearBlurDp: Float = 1.4f
+)
+
 data class CalendarThemeSpec(
     val id: String,
     val name: String,
@@ -54,7 +63,8 @@ data class CalendarThemeSpec(
     val drawableName: String?, // null = follows seasonal Ghibli drawable
     val previewDrawableName: String,
     val composition: StageCompositionMeta,
-    val palette: CalendarThemePalette
+    val palette: CalendarThemePalette,
+    val multiplane: MultiplaneDioramaSpec? = null
 )
 
 val CalendarThemeCatalog: List<CalendarThemeSpec> = listOf(
@@ -143,9 +153,17 @@ val CalendarThemeCatalog: List<CalendarThemeSpec> = listOf(
     CalendarThemeSpec(
         id = "doodle",
         name = "하찮은 낙서풍",
-        subtitle = "스케치북 크레파스 길 · 8fps 통통 리듬",
+        subtitle = "5레이어 크레파스 팝업북 · 8fps 통통 리듬",
         drawableName = "theme_doodle",
         previewDrawableName = "theme_doodle",
+        multiplane = MultiplaneDioramaSpec(
+            farSkyDrawable = "doodle_l0_sky",
+            distantHillsDrawable = "doodle_l1_hills",
+            midPathDrawable = "doodle_l2_mid",
+            nearForegroundDrawable = "doodle_l4_fg",
+            godRayColorArgb = 0xFFFFF2B8,
+            nearBlurDp = 1.4f
+        ),
         composition = StageCompositionMeta(
             compositionTag = "좌→우 · 스톱모션",
             startXFrac = 0.23f,

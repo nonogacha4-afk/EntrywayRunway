@@ -528,7 +528,7 @@ fun CalendarScreen(
                 }
             }
 
-            // Full-bleed Frameless Living Storybook Stage
+            // Responsive Top Stage (36% weight -> zero clipping on foldable/tall screens)
             SeasonalArtwallStage(
                 params = ArtwallStageParams(
                     seasonBgName = season.bgDrawableName,
@@ -555,13 +555,16 @@ fun CalendarScreen(
                     onSetStageMode(mode)
                 },
                 onStageLongPress = { day -> actionMenuDay = day },
-                onToggleStageCutoutStyle = onToggleStageCutoutStyle
+                onToggleStageCutoutStyle = onToggleStageCutoutStyle,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.36f)
             )
 
             // Frameless Open-Canvas Calendar Grid (Zero Outer Card & Zero Cell Borders)
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.64f)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 2.dp)
             ) {
@@ -1916,7 +1919,8 @@ private fun SeasonalArtwallStage(
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
     onStageLongPress: (Int) -> Unit,
-    onToggleStageCutoutStyle: (Int) -> Unit
+    onToggleStageCutoutStyle: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val seasonBgName = params.seasonBgName
     val theme = params.theme
@@ -1996,10 +2000,14 @@ private fun SeasonalArtwallStage(
     val bgZoom = 1.07f + (meta.parallaxZoom - 1f) * t
     val rackBlurDp = lerpFloat(meta.rackFocusStartBlurDp, meta.rackFocusEndBlurDp, t)
 
+    val mp = theme.multiplane
+    val mpL0Id = if (mp != null) rememberDrawableId(mp.farSkyDrawable) else 0
+    val mpL1Id = if (mp != null) rememberDrawableId(mp.distantHillsDrawable) else 0
+    val mpL2Id = if (mp != null) rememberDrawableId(mp.midPathDrawable) else 0
+    val mpL4Id = if (mp != null) rememberDrawableId(mp.nearForegroundDrawable) else 0
+
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9.2f)
+        modifier = modifier
             .clip(RoundedCornerShape(0.dp))
             .background(uiColors.bgTop)
             .combinedClickable(
@@ -2019,7 +2027,57 @@ private fun SeasonalArtwallStage(
                 }
             )
     ) {
-        if (bgRes != 0) {
+        if (mp != null) {
+            // Option A: True 5-Layer Multiplane Pop-Up Diorama (L0 Far Sky -> L1 Hills -> L2 Path -> L3 Hero -> L4 Blurred FG -> L5 God Rays)
+            if (mpL0Id != 0) {
+                Image(
+                    painter = painterResource(id = mpL0Id),
+                    contentDescription = "${theme.name} 원경 하늘",
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.12f
+                            scaleY = 1.12f
+                            translationX = -tilt.x * 4.dp.toPx()
+                            translationY = -tilt.y * 2.5.dp.toPx()
+                        }
+                )
+            }
+            if (mpL1Id != 0) {
+                Image(
+                    painter = painterResource(id = mpL1Id),
+                    contentDescription = "${theme.name} 중원경 언덕",
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.BottomCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.14f
+                            scaleY = 1.14f
+                            translationX = -tilt.x * 11.dp.toPx()
+                            translationY = -tilt.y * 5.dp.toPx()
+                        }
+                )
+            }
+            if (mpL2Id != 0) {
+                Image(
+                    painter = painterResource(id = mpL2Id),
+                    contentDescription = "${theme.name} 중경 오솔길",
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.BottomCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.15f
+                            scaleY = 1.15f
+                            translationX = -tilt.x * 18.dp.toPx()
+                            translationY = -tilt.y * 8.dp.toPx()
+                        }
+                )
+            }
+        } else if (bgRes != 0) {
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && rackBlurDp > 0.05f && shouldChoreograph) {
                 Modifier.blur(rackBlurDp.dp)
             } else {
@@ -2114,7 +2172,7 @@ private fun SeasonalArtwallStage(
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
                             val stageHPx = with(density) { maxHeight.toPx() }
-                            val dollTiltXPx = with(density) { (tilt.x * 4.0f).dp.toPx() }
+                            val dollTiltXPx = with(density) { (tilt.x * (if (mp != null) 6.0f else 4.0f)).dp.toPx() }
                             val dollTiltYPx = with(density) { (tilt.y * 2.0f).dp.toPx() }
                             PaperDollStand(
                                 record = heroRecord,
@@ -2241,7 +2299,57 @@ private fun SeasonalArtwallStage(
             }
         }
 
-        // Layer 4 (Atmosphere): Weather particles drifting across entire frameless stage
+        // Layer 4 (Multiplane Near Foreground IN FRONT OF Hero): opposite large parallax + optical bokeh
+        if (mp != null && mpL4Id != 0) {
+            val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && mp.nearBlurDp > 0.05f) {
+                Modifier.blur(mp.nearBlurDp.dp)
+            } else {
+                Modifier
+            }
+            Image(
+                painter = painterResource(id = mpL4Id),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.BottomCenter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(fgBlurMod)
+                    .graphicsLayer {
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                        translationX = tilt.x * 28.dp.toPx()
+                        translationY = tilt.y * 14.dp.toPx()
+                    }
+            )
+        }
+
+        // Layer 5 (Atmosphere): Tilt-reactive volumetric God Rays + Weather particles
+        if (mp != null) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = tilt.x * 3.5f
+                        translationX = tilt.x * 14.dp.toPx()
+                    }
+            ) {
+                val rayColor = Color(mp.godRayColorArgb)
+                val w = size.width
+                val h = size.height
+                drawLine(
+                    color = rayColor.copy(alpha = 0.22f),
+                    start = Offset(w * 0.10f, -h * 0.1f),
+                    end = Offset(w * 0.48f, h * 1.1f),
+                    strokeWidth = w * 0.13f
+                )
+                drawLine(
+                    color = rayColor.copy(alpha = 0.15f),
+                    start = Offset(w * 0.28f, -h * 0.1f),
+                    end = Offset(w * 0.68f, h * 1.1f),
+                    strokeWidth = w * 0.09f
+                )
+            }
+        }
         WeatherParticleCanvas(
             weatherKey = weatherKey,
             weather = weather,
@@ -2274,19 +2382,41 @@ private fun SeasonalArtwallStage(
             }
         }
 
-        // Layer 5: Minimal top-corner weather & airy mode icons
-        StageWeatherThemeIcon(
-            weatherKey = weatherKey,
-            themeId = theme.id,
-            accentColor = uiColors.accentPrimary,
-            inkColor = uiColors.inkPrimary,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .size(26.dp)
-                .semantics { contentDescription = "선택 날짜 날씨" }
-                .clickable { onCycleWeather() }
+        // Layer 6: Cute unified doodle weather icon at TopStart + airy mode icons
+        val stageWeatherRes = rememberDrawableId(
+            when (weatherKey) {
+                "sun" -> "ic_weather_sun"
+                "cloud" -> "ic_weather_cloud"
+                "rain" -> "ic_weather_rain"
+                "snow" -> "ic_weather_snow"
+                else -> "ic_weather_sun"
+            }
         )
+        if (stageWeatherRes != 0) {
+            Image(
+                painter = painterResource(id = stageWeatherRes),
+                contentDescription = "선택 날짜 날씨",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .size(28.dp)
+                    .clickable { onCycleWeather() }
+            )
+        } else {
+            StageWeatherThemeIcon(
+                weatherKey = weatherKey,
+                themeId = theme.id,
+                accentColor = uiColors.accentPrimary,
+                inkColor = uiColors.inkPrimary,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .size(26.dp)
+                    .semantics { contentDescription = "선택 날짜 날씨" }
+                    .clickable { onCycleWeather() }
+            )
+        }
 
         Surface(
             shape = RoundedCornerShape(999.dp),
