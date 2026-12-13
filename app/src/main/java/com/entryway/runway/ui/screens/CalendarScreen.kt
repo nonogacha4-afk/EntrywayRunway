@@ -97,9 +97,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -856,7 +858,7 @@ fun CalendarScreen(
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .alpha(calAlpha)
-                                .padding(horizontal = 12.dp, vertical = 2.dp)
+                                .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 2.dp)
                         ) {
                             val weekdays = listOf("일", "월", "화", "수", "목", "금", "토")
                             Row(
@@ -2590,9 +2592,30 @@ private fun SeasonalArtwallStage(
             } else {
                 Modifier
             }
+            val topFadeStop = lerpFloat(0.09f, 0.02f, params.expandProgress)
+            val bottomFadeStart = lerpFloat(0.87f, 0.97f, params.expandProgress)
+            val bgEdgeFeatherMod = Modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            topFadeStop to Color.Black,
+                            bottomFadeStart to Color.Black,
+                            1.0f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
 
             if (mp != null) {
-                // Unified Multiplane Diorama: shared baseScale & translationY prevent seam separation/overlap
+                // Unified Multiplane Diorama: outer edge-feather masks blurred backdrop without touching cutout heroes
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(bgEdgeFeatherMod)
+                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2735,6 +2758,7 @@ private fun SeasonalArtwallStage(
                         )
                     }
                 }
+                }
             } else if (bgRes != 0) {
                 val effectiveBgBlurDp = maxOf(if (shouldChoreograph) rackBlurDp else 0f, stageCollapseBlurDp)
                 val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBgBlurDp > 0.1f) {
@@ -2742,20 +2766,26 @@ private fun SeasonalArtwallStage(
                 } else {
                     Modifier
                 }
-                Image(
-                    painter = painterResource(id = bgRes),
-                    contentDescription = "${theme.name} 현관 무대",
-                    contentScale = ContentScale.Crop,
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(blurModifier)
-                        .graphicsLayer {
-                            scaleX = bgZoom
-                            scaleY = bgZoom
-                            translationX = parallaxShiftXPx
-                            translationY = parallaxShiftYPx
-                        }
-                )
+                        .then(bgEdgeFeatherMod)
+                ) {
+                    Image(
+                        painter = painterResource(id = bgRes),
+                        contentDescription = "${theme.name} 현관 무대",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(blurModifier)
+                            .graphicsLayer {
+                                scaleX = bgZoom
+                                scaleY = bgZoom
+                                translationX = parallaxShiftXPx
+                                translationY = parallaxShiftYPx
+                            }
+                    )
+                }
             }
 
         // Layer 2 (Mid): Character Floor Stage (locked to collapsed world height so expanding doesn't zoom cutout)
@@ -2924,70 +2954,47 @@ private fun SeasonalArtwallStage(
             } else {
                 Modifier
             }
-            Image(
-                painter = painterResource(id = mpL4Id),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.Center,
+            Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .requiredSize(panoSize)
-                    .then(fgBlurMod)
-                    .graphicsLayer {
-                        scaleX = baseScale
-                        scaleY = baseScale
-                        translationX = panBasePx * 1.12f + fgSwayDxDp.dp.toPx()
-                        translationY = centerShiftY
-                    }
-                    .drawWithContent {
-                        if (l4GrassDropPx <= 0.5f) {
-                            drawContent()
-                        } else {
-                            val splitY = size.height * 0.45f
-                            clipRect(bottom = splitY) {
-                                this@drawWithContent.drawContent()
-                            }
-                            clipRect(top = splitY) {
-                                translate(top = l4GrassDropPx) {
+                    .fillMaxSize()
+                    .then(bgEdgeFeatherMod)
+            ) {
+                Image(
+                    painter = painterResource(id = mpL4Id),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .requiredSize(panoSize)
+                        .then(fgBlurMod)
+                        .graphicsLayer {
+                            scaleX = baseScale
+                            scaleY = baseScale
+                            translationX = panBasePx * 1.12f + fgSwayDxDp.dp.toPx()
+                            translationY = centerShiftY
+                        }
+                        .drawWithContent {
+                            if (l4GrassDropPx <= 0.5f) {
+                                drawContent()
+                            } else {
+                                val splitY = size.height * 0.45f
+                                clipRect(bottom = splitY) {
                                     this@drawWithContent.drawContent()
+                                }
+                                clipRect(top = splitY) {
+                                    translate(top = l4GrassDropPx) {
+                                        this@drawWithContent.drawContent()
+                                    }
                                 }
                             }
                         }
-                    }
-            )
+                )
+            }
         }
 
-        // Seamless paper-fade overlays AFTER Layer 4 so foreground leaves & grass melt seamlessly into sketchbook canvas
+        // Tablet-only side fades when viewport is ultra-wide (> 1.35 aspect ratio)
         val collapseFadeAlpha = (1f - params.expandProgress).coerceIn(0f, 1f)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(lerpFloat(0.16f, 0.05f, params.expandProgress))
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            uiColors.bgTop.copy(alpha = lerpFloat(1.0f, 0.65f, params.expandProgress)),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(lerpFloat(0.22f, 0.05f, params.expandProgress))
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            uiColors.bgTop.copy(alpha = lerpFloat(0.85f, 0.45f, params.expandProgress)),
-                            uiColors.bgTop.copy(alpha = lerpFloat(1.0f, 0.75f, params.expandProgress))
-                        )
-                    )
-                )
-        )
         if (collapseFadeAlpha > 0.01f && isFramedWindow) {
             Box(
                 modifier = Modifier
