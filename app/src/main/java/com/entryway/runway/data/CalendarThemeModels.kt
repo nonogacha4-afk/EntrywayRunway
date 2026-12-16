@@ -50,8 +50,10 @@ data class CalendarThemePalette(
 data class MultiplaneDioramaSpec(
     val farSkyDrawable: String,
     val distantHillsDrawable: String,
+    val midDistantDrawable: String? = null,
     val midPathDrawable: String,
     val nearForegroundDrawable: String,
+    val panoramaAspect: Float = 1.0f,
     val godRayColorArgb: Long = 0xFFFFF2B8,
     val nearBlurDp: Float = 1.4f
 )
@@ -196,6 +198,57 @@ val CalendarThemeCatalog: List<CalendarThemeSpec> = listOf(
             sundayColor = 0xFFD94B38,
             saturdayColor = 0xFF3E7CB1,
             sunbeamTint = 0xFFFFF3B8,
+            useSerifTypography = false
+        )
+    ),
+    CalendarThemeSpec(
+        id = "doodle_beach",
+        name = "하찮은 바닷가",
+        subtitle = "5레이어 1.5배 와이드 파노라마 해변 산책로",
+        drawableName = "doodle_beach_preview",
+        previewDrawableName = "doodle_beach_preview",
+        multiplane = MultiplaneDioramaSpec(
+            farSkyDrawable = "doodle_beach_l0_sky",
+            distantHillsDrawable = "doodle_beach_l1_far",
+            midDistantDrawable = "doodle_beach_l15_midfar",
+            midPathDrawable = "doodle_beach_l2_mid",
+            nearForegroundDrawable = "doodle_beach_l4_fg",
+            panoramaAspect = 1.5f,
+            godRayColorArgb = 0xFFFFF4C8,
+            nearBlurDp = 1.4f
+        ),
+        composition = StageCompositionMeta(
+            compositionTag = "해변 데크 · 스톱모션",
+            startXFrac = 0.25f,
+            startYFrac = 0.88f,
+            startScale = 0.90f,
+            endXFrac = 0.56f,
+            endYFrac = 0.92f,
+            endScale = 0.98f,
+            durationMs = 1260,
+            cadence = MotionCadence.STOP_MOTION_8FPS,
+            lightDirX = 0.58f,
+            shadowColorArgb = 0xFF524334,
+            parallaxShiftDp = 8f,
+            parallaxZoom = 1.035f,
+            rackFocusStartBlurDp = 0f,
+            rackFocusEndBlurDp = 0f
+        ),
+        palette = CalendarThemePalette(
+            bgTop = 0xFFFFFCF3,
+            bgBottom = 0xFFF7F0DC,
+            cardBase = 0xFFFFFFFF,
+            cardRecorded = 0xFFFFF5DC,
+            cardSelected = 0xFFFFE2C4,
+            accentPrimary = 0xFFE67052,
+            accentSoft = 0xFFF4A98E,
+            borderSubtle = 0xFFE5D8BC,
+            stageFrame = 0xFF5EA8C4,
+            inkPrimary = 0xFF34312D,
+            inkSecondary = 0xFF6B6A66,
+            sundayColor = 0xFFD94F3D,
+            saturdayColor = 0xFF3383B8,
+            sunbeamTint = 0xFFFFF4CC,
             useSerifTypography = false
         )
     ),

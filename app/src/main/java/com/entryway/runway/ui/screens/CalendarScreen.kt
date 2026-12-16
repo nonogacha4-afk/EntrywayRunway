@@ -2429,6 +2429,7 @@ private fun SeasonalArtwallStage(
     val mp = theme.multiplane
     val mpL0Id = if (mp != null) rememberDrawableId(mp.farSkyDrawable) else 0
     val mpL1Id = if (mp != null) rememberDrawableId(mp.distantHillsDrawable) else 0
+    val mpL15Id = if (mp?.midDistantDrawable != null) rememberDrawableId(mp.midDistantDrawable) else 0
     val mpL2Id = if (mp != null) rememberDrawableId(mp.midPathDrawable) else 0
     val mpL4Id = if (mp != null) rememberDrawableId(mp.nearForegroundDrawable) else 0
     val mpSkySunId = if (mp != null) rememberDrawableId("doodle_sky_sun") else 0
@@ -2466,7 +2467,8 @@ private fun SeasonalArtwallStage(
             .size(width = winW, height = winH)
             .clip(RoundedCornerShape(0.dp))
 
-        var panOffsetX by remember(params.isExpanded) { mutableStateOf(0f) }
+        val panoAspect = mp?.panoramaAspect ?: 1.0f
+        var panOffsetX by remember(params.isExpanded, theme.id) { mutableStateOf(0f) }
         val animPanX by animateFloatAsState(
             targetValue = panOffsetX,
             animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
@@ -2476,10 +2478,10 @@ private fun SeasonalArtwallStage(
 
         BoxWithConstraints(
             modifier = windowMod
-                .pointerInput(params.isExpanded) {
+                .pointerInput(params.isExpanded, panoAspect) {
                     if (params.isExpanded) {
                         detectHorizontalDragGestures { _, dragAmount ->
-                            panOffsetX = (panOffsetX - dragAmount / 170f).coerceIn(-1f, 1f)
+                            panOffsetX = (panOffsetX - dragAmount / (170f * panoAspect)).coerceIn(-1f, 1f)
                         }
                     }
                 }
@@ -2487,12 +2489,14 @@ private fun SeasonalArtwallStage(
             val stageMaxWidth = maxWidth
             val winW = with(density) { maxWidth.toPx() }
             val winH = with(density) { maxHeight.toPx() }
-            val panoSize = maxOf(maxWidth, maxHeight)
-            val panoPx = with(density) { panoSize.toPx() }
+            val panoH = maxOf(maxHeight, maxWidth / panoAspect)
+            val panoW = panoH * panoAspect
+            val panoWPx = with(density) { panoW.toPx() }
+            val panoHPx = with(density) { panoH.toPx() }
             val centerShiftY = 0f
             val baseScale = lerpFloat(1.00f, 1.04f, params.expandProgress)
-            val maxLayerShiftPx = ((panoPx * baseScale - winW) / 2f).coerceAtLeast(0f) * 0.86f
-            val panBasePx = -viewX * (maxLayerShiftPx / 1.12f)
+            val maxLayerShiftPx = ((panoWPx * baseScale - winW) / 2f).coerceAtLeast(0f) * 0.88f
+            val panBasePx = -viewX * (maxLayerShiftPx / 1.14f)
 
             Box(
                 modifier = Modifier
@@ -2629,11 +2633,11 @@ private fun SeasonalArtwallStage(
                             alignment = Alignment.Center,
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .requiredSize(panoSize)
+                                .requiredSize(width = panoW, height = panoH)
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
-                                    translationX = panBasePx * 0.72f + skyDriftDp.dp.toPx()
+                                    translationX = panBasePx * 0.68f + skyDriftDp.dp.toPx()
                                     translationY = centerShiftY
                                 }
                         )
@@ -2656,11 +2660,11 @@ private fun SeasonalArtwallStage(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .requiredSize(panoSize)
+                                .requiredSize(width = panoW, height = panoH)
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
-                                    translationX = panBasePx * 0.80f
+                                    translationX = panBasePx * 0.74f
                                     translationY = centerShiftY
                                 }
                         ) {
@@ -2670,8 +2674,8 @@ private fun SeasonalArtwallStage(
                                     fadeIn(animationSpec = tween(380)) togetherWith fadeOut(animationSpec = tween(320))
                                 },
                                 modifier = Modifier
-                                    .align(BiasAlignment(-0.36f, -0.46f))
-                                    .size(panoSize * 0.25f),
+                                    .align(BiasAlignment(-0.34f / panoAspect, -0.46f))
+                                    .size(panoH * 0.25f),
                                 label = "weather_sky_object"
                             ) { targetWeather ->
                                 val skyResId = when (targetWeather) {
@@ -2718,18 +2722,35 @@ private fun SeasonalArtwallStage(
                         }
                         Image(
                             painter = painterResource(id = mpL1Id),
-                            contentDescription = "${theme.name} 중원경 언덕",
+                            contentDescription = "${theme.name} 원경",
                             contentScale = ContentScale.Fit,
                             alignment = Alignment.Center,
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .requiredSize(panoSize)
+                                .requiredSize(width = panoW, height = panoH)
                                 .then(hillsBlurMod)
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
-                                    translationX = panBasePx * 0.86f
+                                    translationX = panBasePx * 0.80f
                                     translationY = centerShiftY
+                                }
+                        )
+                    }
+                    if (mpL15Id != 0) {
+                        Image(
+                            painter = painterResource(id = mpL15Id),
+                            contentDescription = "${theme.name} 중원경",
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .requiredSize(width = panoW, height = panoH)
+                                .graphicsLayer {
+                                    scaleX = baseScale
+                                    scaleY = baseScale
+                                    translationX = panBasePx * 0.90f
+                                    translationY = centerShiftY + (weatherBobDp * 0.35f * params.expandProgress).dp.toPx()
                                 }
                         )
                     }
@@ -2741,7 +2762,7 @@ private fun SeasonalArtwallStage(
                             alignment = Alignment.Center,
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .requiredSize(panoSize)
+                                .requiredSize(width = panoW, height = panoH)
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
@@ -2946,7 +2967,7 @@ private fun SeasonalArtwallStage(
             animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
             label = "l4_grass_drop_fraction"
         )
-        val l4GrassDropPx = panoPx * 0.18f * l4GrassDropFraction
+        val l4GrassDropPx = panoHPx * 0.18f * l4GrassDropFraction
         if (mp != null && mpL4Id != 0) {
             val fgEffectiveBlurDp = 0.6f + stageCollapseBlurDp * 0.75f
             val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -2966,12 +2987,12 @@ private fun SeasonalArtwallStage(
                     alignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .requiredSize(panoSize)
+                        .requiredSize(width = panoW, height = panoH)
                         .then(fgBlurMod)
                         .graphicsLayer {
                             scaleX = baseScale
                             scaleY = baseScale
-                            translationX = panBasePx * 1.12f + fgSwayDxDp.dp.toPx()
+                            translationX = panBasePx * 1.14f + fgSwayDxDp.dp.toPx()
                             translationY = centerShiftY
                         }
                         .drawWithContent {
