@@ -627,6 +627,7 @@ internal fun SeasonalArtwallStage(
                                 shadowColor = Color(meta.shadowColorArgb),
                                 shadowOffsetXDp = meta.lightDirX * 8f * curScale,
                                 shadowScale = curScale,
+                                shadowTiltXProvider = { tiltState.value.x },
                                 extraTiltDeg = stopMotionTilt,
                                 overrideBitmap = if (!isParadePlaying && isStageCutoutStylized) styledStageBitmap else null,
                                 onLongClick = {
@@ -683,6 +684,8 @@ internal fun SeasonalArtwallStage(
                                         contentDescription = "${d}일 코디",
                                         landingKey = "${d}_${rec.cutoutPath ?: rec.originalPath}",
                                         phaseOffset = idx * 1.15f,
+                                        shadowColor = Color(meta.shadowColorArgb),
+                                        shadowTiltXProvider = { tiltState.value.x },
                                         modifier = Modifier.weight(1f, fill = false).height(refStageH * 0.76f)
                                     )
                                 }
@@ -722,6 +725,8 @@ internal fun SeasonalArtwallStage(
                                         record = rec,
                                         landingKey = "${label}_${rec.cutoutPath ?: rec.originalPath}",
                                         phaseOffset = idx * 1.15f,
+                                        shadowColor = Color(meta.shadowColorArgb),
+                                        shadowTiltXProvider = { tiltState.value.x },
                                         modifier = Modifier.height(refStageH * 0.76f)
                                     )
                                     Surface(

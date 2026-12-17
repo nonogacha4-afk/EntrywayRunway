@@ -19,7 +19,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -29,9 +28,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -62,6 +63,7 @@ fun PaperDollStand(
     shadowColor: Color = Color(0xFF3A2D22),
     shadowOffsetXDp: Float = 0f,
     shadowScale: Float = 1f,
+    shadowTiltXProvider: (() -> Float)? = null,
     extraTiltDeg: Float = 0f,
     overrideBitmap: Bitmap? = null,
     modifier: Modifier = Modifier
@@ -175,17 +177,68 @@ fun PaperDollStand(
         modifier = boxModifier,
         contentAlignment = Alignment.BottomCenter
     ) {
-        // Soft floor stand shadow reacting dynamically to hop height & light vector
+        // Dual-layer contact shadow (Madison et al. 2001 / Kersten et al. 1997):
+        // Outer diffuse cast shadow + tight core AO shadow, both shifting subtly with draw-phase tilt
+        val clampedShadowScale = shadowScale.coerceIn(0.55f, 1.15f)
+        val clampedShadowHeightScale = shadowScale.coerceIn(0.65f, 1.1f)
         Canvas(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .offset(x = shadowOffsetXDp.dp)
-                .width((68f * shadowFactor * shadowScale.coerceIn(0.55f, 1.15f)).dp)
-                .height((9f * shadowScale.coerceIn(0.65f, 1.1f)).dp)
+                .graphicsLayer {
+                    val tx = shadowTiltXProvider?.invoke() ?: 0f
+                    translationX = (shadowOffsetXDp - tx * 3.5f).dp.toPx()
+                }
+                .width((80f * shadowFactor * clampedShadowScale).dp)
+                .height((13f * clampedShadowHeightScale).dp)
         ) {
-            drawOval(
-                color = shadowColor.copy(alpha = 0.22f * shadowFactor)
-            )
+            val radius = size.width * 0.5f
+            scale(
+                scaleX = 1f,
+                scaleY = size.height / size.width.coerceAtLeast(1f),
+                pivot = center
+            ) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to shadowColor.copy(alpha = 0.26f * shadowFactor),
+                        0.55f to shadowColor.copy(alpha = 0.08f * shadowFactor),
+                        1.0f to Color.Transparent,
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
+                )
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 2.dp)
+                .graphicsLayer {
+                    val tx = shadowTiltXProvider?.invoke() ?: 0f
+                    translationX = (shadowOffsetXDp * 0.45f - tx * 1.4f).dp.toPx()
+                }
+                .width((44f * shadowFactor * clampedShadowScale).dp)
+                .height((6.5f * clampedShadowHeightScale).dp)
+        ) {
+            val radius = size.width * 0.5f
+            scale(
+                scaleX = 1f,
+                scaleY = size.height / size.width.coerceAtLeast(1f),
+                pivot = center
+            ) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to shadowColor.copy(alpha = 0.44f * shadowFactor),
+                        0.65f to shadowColor.copy(alpha = 0.18f * shadowFactor),
+                        1.0f to Color.Transparent,
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
+                )
+            }
         }
 
         val dollModifier = Modifier

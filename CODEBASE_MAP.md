@@ -1,11 +1,11 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Auto-indexed Line Map (`v4.12.1`, `versionCode = 55`). Refresh after edits with:
+> Auto-indexed Line Map (`v4.12.2`, `versionCode = 56`). Refresh after edits with:
 > `powershell -ExecutionPolicy Bypass -File scripts/update-map.ps1`
 
 ## Build, Scripts & Resources
 - `gradle/libs.versions.toml` — Version catalog (AGP, Kotlin, Compose BOM, CameraX, ONNX Runtime, ML Kit, MediaPipe, Coil)
-- `app/build.gradle.kts` — App config & dependencies (`v4.12.1` / `versionCode 55`)
+- `app/build.gradle.kts` — App config & dependencies (`v4.12.2` / `versionCode 56`)
 - `app/src/main/AndroidManifest.xml` — `largeHeap`, ML Kit metadata, FileProvider
 - `scripts/update-map.ps1` — Automatic Kotlin symbol & line-number indexer
 - `GLOSSARY.md` & `docs/adr/` — Shared domain vocabulary & architecture decision records (ADR-0001..0003)
@@ -38,10 +38,10 @@
 - `app/src/main/java/com/entryway/runway/ui/components/CutoutScanningOverlay.kt` (329 L) - randomCutoutCaptions(L90), CutoutScanningOverlay(L113)
 - `app/src/main/java/com/entryway/runway/ui/components/EditorialRunwayCatwalk.kt` (1029 L) - EditorialBackdropRenderer(L188), EditorialRunwayStage(L255), triggerPoke(L500)
 - `app/src/main/java/com/entryway/runway/ui/components/OutfitImageHelper.kt` (71 L) - rememberDrawableId(L18), resolveDrawableId(L26), OutfitRecordVisual(L31), CandidateVisual(L55)
-- `app/src/main/java/com/entryway/runway/ui/components/PaperDollStand.kt` (218 L) - PaperDollStand(L53), triggerPoke(L144)
+- `app/src/main/java/com/entryway/runway/ui/components/PaperDollStand.kt` (271 L) - PaperDollStand(L54), triggerPoke(L146)
 - `app/src/main/java/com/entryway/runway/ui/components/TiltParallaxSensor.kt` (99 L) - rememberTiltParallax(L26)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarDayCell.kt` (302 L) - DayCellParams(L58), CalendarDayCell(L76)
-- `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarDioramaStage.kt` (981 L) - ArtwallStageParams(L99), SeasonalArtwallStage(L120)
+- `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarDioramaStage.kt` (986 L) - ArtwallStageParams(L99), SeasonalArtwallStage(L120)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarModals.kt` (358 L) - CalendarDeleteConfirmDialog(L43), CalendarDayActionOverlay(L87), CalendarBgCutoutFailedDialog(L218), CalendarMonthPickerOverlay(L262)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarSettingsSheet.kt` (512 L) - CalendarSettingsSheet(L45)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarThemeUi.kt` (50 L) - CalendarUiColors(L10)
