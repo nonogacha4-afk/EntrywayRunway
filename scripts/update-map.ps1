@@ -17,7 +17,7 @@ function Get-FileIndexEntry {
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
         $ln = $i + 1
-        if ($line -match '^(?:data\s+|sealed\s+|enum\s+)?(?:class|interface|object)\s+([A-Za-z_][A-Za-z0-9_]*)') {
+        if ($line -match '^(?:internal\s+)?(?:data\s+|sealed\s+|enum\s+)?(?:class|interface|object)\s+([A-Za-z_][A-Za-z0-9_]*)') {
             $symbols.Add("$($Matches[1])(L$ln)")
         } elseif ($line -match '^(?:\s{0,4})(?:suspend\s+|override\s+|internal\s+)?fun\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(' -and $line -notmatch '^\s*private\s') {
             $name = $Matches[1]
@@ -48,7 +48,7 @@ foreach ($sub in @("data", "domain", "media")) {
 $uiTheme = @(Get-ChildItem -Path (Join-Path $javaRoot "ui\theme") -Filter "*.kt" -File | Sort-Object Name)
 $uiRootFiles = @(Get-ChildItem -Path (Join-Path $javaRoot "ui") -Filter "*.kt" -File | Sort-Object Name)
 $uiComponents = @(Get-ChildItem -Path (Join-Path $javaRoot "ui\components") -Filter "*.kt" -File | Sort-Object Name)
-$uiScreens = @(Get-ChildItem -Path (Join-Path $javaRoot "ui\screens") -Filter "*.kt" -File | Sort-Object Name)
+$uiScreens = @(Get-ChildItem -Path (Join-Path $javaRoot "ui\screens") -Filter "*.kt" -Recurse -File | Sort-Object FullName)
 $testFiles = if (Test-Path $testRoot) { @(Get-ChildItem -Path $testRoot -Filter "*.kt" -Recurse -File | Sort-Object Name) } else { @() }
 
 $em = [string][char]0x2014
