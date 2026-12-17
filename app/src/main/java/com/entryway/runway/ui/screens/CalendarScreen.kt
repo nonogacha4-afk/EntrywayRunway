@@ -78,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -86,6 +87,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -260,7 +262,7 @@ fun CalendarScreen(
     val season = state.currentSeason
     val theme = state.currentCalendarTheme
     val uiColors = remember(theme.id) { theme.palette.toUiColors() }
-    val tilt by rememberTiltParallax()
+    val tiltState = rememberTiltParallax()
     val records = state.currentRecords
     var showMonthPicker by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
@@ -268,6 +270,7 @@ fun CalendarScreen(
     var pendingPickDate by remember { mutableStateOf<LocalDate?>(null) }
     var isParadePlaying by remember(season.yearMonth) { mutableStateOf(false) }
     var isStageExpanded by remember { mutableStateOf(false) }
+    var isCapturingStage by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val stageCaptureLayer = rememberGraphicsLayer()
     val expandProgress by animateFloatAsState(
@@ -277,7 +280,14 @@ fun CalendarScreen(
     )
     val exportCurrentExpandedStage: () -> Unit = {
         coroutineScope.launch {
-            val rawBmp = stageCaptureLayer.toImageBitmap().asAndroidBitmap()
+            isCapturingStage = true
+            val rawBmp = try {
+                withFrameNanos { }
+                withFrameNanos { }
+                stageCaptureLayer.toImageBitmap().asAndroidBitmap()
+            } finally {
+                isCapturingStage = false
+            }
             val safeBmp = if (rawBmp.config == Bitmap.Config.HARDWARE || rawBmp.config != Bitmap.Config.ARGB_8888) {
                 rawBmp.copy(Bitmap.Config.ARGB_8888, false)
             } else {
@@ -615,8 +625,6 @@ fun CalendarScreen(
                             seasonBgName = season.bgDrawableName,
                             theme = theme,
                             uiColors = uiColors,
-                            tiltX = tilt.x,
-                            tiltY = tilt.y,
                             weather = state.weatherType,
                             weatherKey = resolvedWeatherKey,
                             stageMode = state.stageMode,
@@ -631,6 +639,8 @@ fun CalendarScreen(
                             isExpanded = isStageExpanded,
                             expandProgress = expandProgress
                         ),
+                        tiltState = tiltState,
+                        isCapturingStage = isCapturingStage,
                         onStopParade = { isParadePlaying = false },
                         onCycleWeather = onCycleWeather,
                         onSelectStageMode = { mode ->
@@ -996,8 +1006,9 @@ fun CalendarScreen(
                                                         .padding(bottom = 2.dp)
                                                         .graphicsLayer {
                                                             rotationZ = -2.5f
-                                                            translationX = tilt.x * 2.2.dp.toPx()
-                                                            translationY = tilt.y * 1.4.dp.toPx()
+                                                            val tVal = tiltState.value
+                                                            translationX = tVal.x * 2.2.dp.toPx()
+                                                            translationY = tVal.y * 1.4.dp.toPx()
                                                         }
                                                 )
                                             }
@@ -1019,8 +1030,7 @@ fun CalendarScreen(
                                                 selectedWeatherInfo = if (isSelected && record == null) activeWeatherInfo else null,
                                                 themeId = theme.id,
                                                 uiColors = uiColors,
-                                                tiltX = tilt.x,
-                                                tiltY = tilt.y,
+                                                tiltState = tiltState,
                                                 isSelected = isSelected,
                                                 isJustLanded = isJustLanded,
                                                 isDraggingSource = isDraggingSource,
@@ -2075,8 +2085,7 @@ private data class DayCellParams(
     val selectedWeatherInfo: LocationWeatherInfo?,
     val themeId: String,
     val uiColors: CalendarUiColors,
-    val tiltX: Float,
-    val tiltY: Float,
+    val tiltState: State<Offset>,
     val isSelected: Boolean,
     val isJustLanded: Boolean,
     val isDraggingSource: Boolean,
@@ -2104,8 +2113,7 @@ private fun CalendarDayCell(
     val selectedWeatherInfo = params.selectedWeatherInfo
     val themeId = params.themeId
     val uiColors = params.uiColors
-    val tiltX = params.tiltX
-    val tiltY = params.tiltY
+    val tiltState = params.tiltState
     val isSelected = params.isSelected
     val isJustLanded = params.isJustLanded
     val isDraggingSource = params.isDraggingSource
@@ -2136,8 +2144,9 @@ private fun CalendarDayCell(
                 scaleX = selectLift
                 scaleY = selectLift
                 if (isSelected) {
-                    translationX = tiltX * 2.2.dp.toPx()
-                    translationY = tiltY * 1.4.dp.toPx()
+                    val tVal = tiltState.value
+                    translationX = tVal.x * 2.2.dp.toPx()
+                    translationY = tVal.y * 1.4.dp.toPx()
                 }
             }
             .onGloballyPositioned { coords ->
@@ -2318,8 +2327,6 @@ private data class ArtwallStageParams(
     val seasonBgName: String,
     val theme: CalendarThemeSpec,
     val uiColors: CalendarUiColors,
-    val tiltX: Float,
-    val tiltY: Float,
     val weather: WeatherType,
     val weatherKey: String,
     val stageMode: StageViewMode,
@@ -2339,6 +2346,8 @@ private data class ArtwallStageParams(
 @Composable
 private fun SeasonalArtwallStage(
     params: ArtwallStageParams,
+    tiltState: State<Offset>,
+    isCapturingStage: Boolean = false,
     onStopParade: () -> Unit,
     onCycleWeather: () -> Unit,
     onSelectStageMode: (StageViewMode) -> Unit,
@@ -2351,7 +2360,6 @@ private fun SeasonalArtwallStage(
     val seasonBgName = params.seasonBgName
     val theme = params.theme
     val uiColors = params.uiColors
-    val tilt = Offset(params.tiltX, params.tiltY)
     val weather = params.weather
     val weatherKey = params.weatherKey
     val stageMode = params.stageMode
@@ -2421,8 +2429,8 @@ private fun SeasonalArtwallStage(
     val curYFrac = lerpFloat(meta.startYFrac, meta.endYFrac, t)
     val curScale = lerpFloat(meta.startScale, meta.endScale, t)
 
-    val parallaxShiftXPx = with(density) { (-(curXFrac - 0.5f) * 2.1f * meta.parallaxShiftDp - tilt.x * 10f).dp.toPx() }
-    val parallaxShiftYPx = with(density) { ((0.90f - curYFrac) * 1.4f * meta.parallaxShiftDp - tilt.y * 6f).dp.toPx() }
+    val parallaxBaseShiftXPx = with(density) { (-(curXFrac - 0.5f) * 2.1f * meta.parallaxShiftDp).dp.toPx() }
+    val parallaxBaseShiftYPx = with(density) { ((0.90f - curYFrac) * 1.4f * meta.parallaxShiftDp).dp.toPx() }
     val bgZoom = 1.07f + (meta.parallaxZoom - 1f) * t
     val rackBlurDp = lerpFloat(meta.rackFocusStartBlurDp, meta.rackFocusEndBlurDp, t)
 
@@ -2469,12 +2477,11 @@ private fun SeasonalArtwallStage(
 
         val panoAspect = mp?.panoramaAspect ?: 1.0f
         var panOffsetX by remember(params.isExpanded, theme.id) { mutableStateOf(0f) }
-        val animPanX by animateFloatAsState(
+        val animPanXState = animateFloatAsState(
             targetValue = panOffsetX,
             animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
             label = "panorama_pan_x"
         )
-        val viewX = (tilt.x + animPanX).coerceIn(-1f, 1f)
 
         BoxWithConstraints(
             modifier = windowMod
@@ -2496,13 +2503,16 @@ private fun SeasonalArtwallStage(
             val centerShiftY = 0f
             val baseScale = lerpFloat(1.00f, 1.04f, params.expandProgress)
             val maxLayerShiftPx = ((panoWPx * baseScale - winW) / 2f).coerceAtLeast(0f) * 0.88f
-            val panBasePx = -viewX * (maxLayerShiftPx / 1.14f)
+            val computePanBasePx: () -> Float = {
+                val viewX = (tiltState.value.x + animPanXState.value).coerceIn(-1f, 1f)
+                -viewX * (maxLayerShiftPx / 1.14f)
+            }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (captureLayer != null) {
+                        if (captureLayer != null && isCapturingStage) {
                             Modifier.drawWithContent {
                                 captureLayer.record {
                                     this@drawWithContent.drawContent()
@@ -2515,11 +2525,11 @@ private fun SeasonalArtwallStage(
                     )
             ) {
 
-            // Restrained GPU micro-motion: gentle breeze sway on L4, soft drift on L0 & sky object (expanded only so 1:1 edges stay locked)
+            // Draw-phase deferred micro-motion (zero recomposition per frame)
             val microInf = rememberInfiniteTransition(label = "diorama_micro_motion")
             val isBreezy = weatherKey == "cloud" || weatherKey == "rain"
             val swayPeriod = if (isBreezy) 2600 else 4200
-            val fgSwayDxRaw by microInf.animateFloat(
+            val fgSwayDxState = microInf.animateFloat(
                 initialValue = -2.2f,
                 targetValue = 2.2f,
                 animationSpec = infiniteRepeatable(
@@ -2528,7 +2538,7 @@ private fun SeasonalArtwallStage(
                 ),
                 label = "fg_sway_dx"
             )
-            val skyDriftRaw by microInf.animateFloat(
+            val skyDriftState = microInf.animateFloat(
                 initialValue = -2.5f,
                 targetValue = 2.5f,
                 animationSpec = infiniteRepeatable(
@@ -2537,9 +2547,7 @@ private fun SeasonalArtwallStage(
                 ),
                 label = "sky_drift"
             )
-            val fgSwayDxDp = fgSwayDxRaw * params.expandProgress
-            val skyDriftDp = skyDriftRaw * params.expandProgress
-            val sunPulseScale by microInf.animateFloat(
+            val sunPulseScaleState = microInf.animateFloat(
                 initialValue = 0.97f,
                 targetValue = 1.04f,
                 animationSpec = infiniteRepeatable(
@@ -2548,7 +2556,7 @@ private fun SeasonalArtwallStage(
                 ),
                 label = "sun_pulse_scale"
             )
-            val sunGentleRot by microInf.animateFloat(
+            val sunGentleRotState = microInf.animateFloat(
                 initialValue = -4f,
                 targetValue = 4f,
                 animationSpec = infiniteRepeatable(
@@ -2557,7 +2565,7 @@ private fun SeasonalArtwallStage(
                 ),
                 label = "sun_gentle_rot"
             )
-            val cloudDriftDp by microInf.animateFloat(
+            val cloudDriftState = microInf.animateFloat(
                 initialValue = -8f,
                 targetValue = 8f,
                 animationSpec = infiniteRepeatable(
@@ -2566,7 +2574,7 @@ private fun SeasonalArtwallStage(
                 ),
                 label = "cloud_drift_dp"
             )
-            val weatherBobDp by microInf.animateFloat(
+            val weatherBobState = microInf.animateFloat(
                 initialValue = -3.5f,
                 targetValue = 3.5f,
                 animationSpec = infiniteRepeatable(
@@ -2598,20 +2606,24 @@ private fun SeasonalArtwallStage(
             }
             val topFadeStop = lerpFloat(0.09f, 0.02f, params.expandProgress)
             val bottomFadeStart = lerpFloat(0.87f, 0.97f, params.expandProgress)
-            val bgEdgeFeatherMod = Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            topFadeStop to Color.Black,
-                            bottomFadeStart to Color.Black,
-                            1.0f to Color.Transparent
-                        ),
-                        blendMode = BlendMode.DstIn
-                    )
-                }
+            val bgEdgeFeatherMod = if (params.expandProgress < 0.98f) {
+                Modifier
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                topFadeStop to Color.Black,
+                                bottomFadeStart to Color.Black,
+                                1.0f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+            } else {
+                Modifier
+            }
 
             if (mp != null) {
                 // Unified Multiplane Diorama: outer edge-feather masks blurred backdrop without touching cutout heroes
@@ -2637,7 +2649,7 @@ private fun SeasonalArtwallStage(
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
-                                    translationX = panBasePx * 0.68f + skyDriftDp.dp.toPx()
+                                    translationX = computePanBasePx() * 0.68f + (skyDriftState.value * params.expandProgress).dp.toPx()
                                     translationY = centerShiftY
                                 }
                         )
@@ -2664,7 +2676,7 @@ private fun SeasonalArtwallStage(
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
-                                    translationX = panBasePx * 0.74f
+                                    translationX = computePanBasePx() * 0.74f
                                     translationY = centerShiftY
                                 }
                         ) {
@@ -2694,18 +2706,19 @@ private fun SeasonalArtwallStage(
                                             .graphicsLayer {
                                                 when (targetWeather) {
                                                     "sun" -> {
-                                                        scaleX = sunPulseScale
-                                                        scaleY = sunPulseScale
-                                                        rotationZ = sunGentleRot
+                                                        val s = sunPulseScaleState.value
+                                                        scaleX = s
+                                                        scaleY = s
+                                                        rotationZ = sunGentleRotState.value
                                                     }
                                                     "cloud" -> {
-                                                        translationX = cloudDriftDp.dp.toPx()
+                                                        translationX = cloudDriftState.value.dp.toPx()
                                                     }
                                                     "rain" -> {
-                                                        translationY = weatherBobDp.dp.toPx() * 0.8f
+                                                        translationY = (weatherBobState.value * 0.8f).dp.toPx()
                                                     }
                                                     "snow" -> {
-                                                        translationY = weatherBobDp.dp.toPx()
+                                                        translationY = weatherBobState.value.dp.toPx()
                                                     }
                                                 }
                                             }
@@ -2715,11 +2728,6 @@ private fun SeasonalArtwallStage(
                         }
                     }
                     if (mpL1Id != 0) {
-                        val hillsBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && params.expandProgress > 0.5f) {
-                            Modifier.blur(0.4.dp)
-                        } else {
-                            Modifier
-                        }
                         Image(
                             painter = painterResource(id = mpL1Id),
                             contentDescription = "${theme.name} 원경",
@@ -2728,11 +2736,10 @@ private fun SeasonalArtwallStage(
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .requiredSize(width = panoW, height = panoH)
-                                .then(hillsBlurMod)
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
-                                    translationX = panBasePx * 0.80f
+                                    translationX = computePanBasePx() * 0.80f
                                     translationY = centerShiftY
                                 }
                         )
@@ -2749,8 +2756,8 @@ private fun SeasonalArtwallStage(
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
-                                    translationX = panBasePx * 0.90f
-                                    translationY = centerShiftY + (weatherBobDp * 0.35f * params.expandProgress).dp.toPx()
+                                    translationX = computePanBasePx() * 0.90f
+                                    translationY = centerShiftY + (weatherBobState.value * 0.35f * params.expandProgress).dp.toPx()
                                 }
                         )
                     }
@@ -2766,7 +2773,7 @@ private fun SeasonalArtwallStage(
                                 .graphicsLayer {
                                     scaleX = baseScale
                                     scaleY = baseScale
-                                    translationX = panBasePx * 1.00f
+                                    translationX = computePanBasePx() * 1.00f
                                     translationY = centerShiftY
                                 }
                         )
@@ -2802,8 +2809,9 @@ private fun SeasonalArtwallStage(
                             .graphicsLayer {
                                 scaleX = bgZoom
                                 scaleY = bgZoom
-                                translationX = parallaxShiftXPx
-                                translationY = parallaxShiftYPx
+                                val tVal = tiltState.value
+                                translationX = parallaxBaseShiftXPx - tVal.x * 10.dp.toPx()
+                                translationY = parallaxBaseShiftYPx - tVal.y * 6.dp.toPx()
                             }
                     )
                 }
@@ -2831,8 +2839,6 @@ private fun SeasonalArtwallStage(
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             val stageWPx = with(density) { maxWidth.toPx() }
-                            val dollTiltXPx = panBasePx + tilt.x * (winW * 0.015f)
-                            val dollTiltYPx = tilt.y * (winH * 0.010f)
                             PaperDollStand(
                                 record = heroRecord,
                                 contentDescription = "${activeDay}일 코디",
@@ -2841,7 +2847,7 @@ private fun SeasonalArtwallStage(
                                 interactivePoke = !isParadePlaying,
                                 useEntranceDrop = false,
                                 shadowColor = Color(meta.shadowColorArgb),
-                                shadowOffsetXDp = meta.lightDirX * 8f * curScale - tilt.x * 5f,
+                                shadowOffsetXDp = meta.lightDirX * 8f * curScale,
                                 shadowScale = curScale,
                                 extraTiltDeg = stopMotionTilt,
                                 overrideBitmap = if (!isParadePlaying && isStageCutoutStylized) styledStageBitmap else null,
@@ -2853,6 +2859,9 @@ private fun SeasonalArtwallStage(
                                     .height(refStageH * 0.86f)
                                     .graphicsLayer {
                                         transformOrigin = TransformOrigin(0.5f, 1.0f)
+                                        val tVal = tiltState.value
+                                        val dollTiltXPx = computePanBasePx() + tVal.x * (winW * 0.015f)
+                                        val dollTiltYPx = tVal.y * (winH * 0.010f)
                                         translationX = (curXFrac - 0.50f) * stageWPx + dollTiltXPx
                                         translationY = (curYFrac - 0.96f) * refStageHPx + dollTiltYPx
                                         scaleX = curScale
@@ -2969,9 +2978,9 @@ private fun SeasonalArtwallStage(
         )
         val l4GrassDropPx = panoHPx * 0.18f * l4GrassDropFraction
         if (mp != null && mpL4Id != 0) {
-            val fgEffectiveBlurDp = 0.6f + stageCollapseBlurDp * 0.75f
-            val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(fgEffectiveBlurDp.dp)
+            val fgCollapseBlurDp = stageCollapseBlurDp * 0.75f
+            val fgBlurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && fgCollapseBlurDp > 0.1f) {
+                Modifier.blur(fgCollapseBlurDp.dp)
             } else {
                 Modifier
             }
@@ -2979,6 +2988,7 @@ private fun SeasonalArtwallStage(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(bgEdgeFeatherMod)
+                    .then(fgBlurMod)
             ) {
                 Image(
                     painter = painterResource(id = mpL4Id),
@@ -2988,11 +2998,10 @@ private fun SeasonalArtwallStage(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .requiredSize(width = panoW, height = panoH)
-                        .then(fgBlurMod)
                         .graphicsLayer {
                             scaleX = baseScale
                             scaleY = baseScale
-                            translationX = panBasePx * 1.14f + fgSwayDxDp.dp.toPx()
+                            translationX = computePanBasePx() * 1.14f + (fgSwayDxState.value * params.expandProgress).dp.toPx()
                             translationY = centerShiftY
                         }
                         .drawWithContent {
@@ -3069,8 +3078,8 @@ private fun SeasonalArtwallStage(
         if (mp == null) {
             IllustratedWeatherOverlay(
                 weatherKey = weatherKey,
-                tiltX = tilt.x,
-                tiltY = tilt.y,
+                tiltX = 0f,
+                tiltY = 0f,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -3081,8 +3090,9 @@ private fun SeasonalArtwallStage(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = tilt.x * 16.dp.toPx()
-                    translationY = tilt.y * 9.dp.toPx()
+                    val tVal = tiltState.value
+                    translationX = tVal.x * 16.dp.toPx()
+                    translationY = tVal.y * 9.dp.toPx()
                 }
         )
             } // end captured diorama layers

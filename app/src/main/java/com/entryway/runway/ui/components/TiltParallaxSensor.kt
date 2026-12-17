@@ -52,10 +52,12 @@ fun rememberTiltParallax(): State<Offset> {
                 val targetY = ((rawY - baselineY) / tiltRange).coerceIn(-1f, 1f)
                 smoothX += (targetX - smoothX) * alpha
                 smoothY += (targetY - smoothY) * alpha
-                tiltState.value = Offset(
-                    x = smoothX.coerceIn(-1f, 1f),
-                    y = smoothY.coerceIn(-1f, 1f)
-                )
+                val clampedX = smoothX.coerceIn(-1f, 1f)
+                val clampedY = smoothY.coerceIn(-1f, 1f)
+                val prev = tiltState.value
+                if (kotlin.math.abs(clampedX - prev.x) > 0.004f || kotlin.math.abs(clampedY - prev.y) > 0.004f) {
+                    tiltState.value = Offset(x = clampedX, y = clampedY)
+                }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -63,7 +65,7 @@ fun rememberTiltParallax(): State<Offset> {
 
         fun registerIfNeeded() {
             if (!registered) {
-                registered = sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                registered = sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
             }
         }
 
