@@ -32,180 +32,6 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
-
-enum class CutoutMode(val label: String) {
-    QUALITY("품질누끼"),
-    ULTRA("초정밀"),
-    SPEED("속도누끼")
-}
-
-data class ManualEraseStroke(
-    val points: List<Pair<Float, Float>>, // normalized (0f..1f, 0f..1f)
-    val radiusFraction: Float             // relative to min(width, height)
-)
-
-enum class SmartStrokeMode {
-    POSITIVE,
-    NEGATIVE
-}
-
-data class SmartTouchStroke(
-    val mode: SmartStrokeMode,
-    val points: List<Pair<Float, Float>> // normalized (0f..1f, 0f..1f)
-)
-
-data class DetectedSubjectItem(
-    val index: Int,
-    val previewBitmap: Bitmap,
-    val confidenceMask: FloatArray,
-    val startX: Int,
-    val startY: Int,
-    val width: Int,
-    val height: Int
-)
-
-private data class EncodedSam2Embeddings(
-    val emb0: FloatArray,
-    val emb0Shape: LongArray,
-    val emb1: FloatArray,
-    val emb1Shape: LongArray,
-    val emb2: FloatArray,
-    val emb2Shape: LongArray
-)
-
-/**
- * Stateful Meta SAM 2.1 Hiera-Tiny INT8 interactive segmentation session:
- * runs the image encoder once (`openSam2Session`) then closes the encoder to keep RAM low (~16MB embeddings),
- * and runs the lightweight mask decoder (~8.9MB) on every tap/point prompt.
- */
-class Sam2CutoutSession(
-    val workingBitmap: Bitmap,
-    private val env: OrtEnvironment,
-    private val decoderSession: OrtSession,
-    private val emb0: FloatArray,
-    private val emb0Shape: LongArray,
-    private val emb1: FloatArray,
-    private val emb1Shape: LongArray,
-    private val emb2: FloatArray,
-    private val emb2Shape: LongArray
-) : AutoCloseable {
-    private val mutex = Mutex()
-
-    suspend fun segmentPoints(strokes: List<SmartTouchStroke>): Result<FloatArray> = withContext(Dispatchers.Default) {
-        mutex.withLock {
-            runCatching {
-                val sampled = mutableListOf<Pair<Pair<Float, Float>, Long>>()
-                for (stroke in strokes) {
-                    if (stroke.points.isEmpty()) continue
-                    val label = if (stroke.mode == SmartStrokeMode.POSITIVE) 1L else 0L
-                    if (stroke.points.size == 1) {
-                        sampled.add(stroke.points[0] to label)
-                    } else {
-                        val stepCount = min(5, stroke.points.size)
-                        for (k in 0 until stepCount) {
-                            val idx = ((k.toFloat() / max(1, stepCount - 1)) * (stroke.points.size - 1)).roundToInt()
-                            sampled.add(stroke.points[idx] to label)
-                        }
-                    }
-                }
-                if (sampled.isEmpty()) {
-                    throw IllegalArgumentException("터치나 선 표시가 비어 있어요.")
-                }
-
-                val n = sampled.size
-                val coordsBuf = ByteBuffer.allocateDirect(n * 2 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-                val labelsBuf = ByteBuffer.allocateDirect(n * 8).order(ByteOrder.nativeOrder()).asLongBuffer()
-                for ((pt, lbl) in sampled) {
-                    coordsBuf.put(pt.first.coerceIn(0f, 1f) * 1024f)
-                    coordsBuf.put(pt.second.coerceIn(0f, 1f) * 1024f)
-                    labelsBuf.put(lbl)
-                }
-                coordsBuf.rewind()
-                labelsBuf.rewind()
-
-                val e0Buf = ByteBuffer.allocateDirect(emb0.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
-                    put(emb0); rewind()
-                }
-                val e1Buf = ByteBuffer.allocateDirect(emb1.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
-                    put(emb1); rewind()
-                }
-                val e2Buf = ByteBuffer.allocateDirect(emb2.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
-                    put(emb2); rewind()
-                }
-                val emptyBoxBuf = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder()).asFloatBuffer()
-
-                val tPoints = OnnxTensor.createTensor(env, coordsBuf, longArrayOf(1L, 1L, n.toLong(), 2L))
-                val tLabels = OnnxTensor.createTensor(env, labelsBuf, longArrayOf(1L, 1L, n.toLong()))
-                val tEmb0 = OnnxTensor.createTensor(env, e0Buf, emb0Shape)
-                val tEmb1 = OnnxTensor.createTensor(env, e1Buf, emb1Shape)
-                val tEmb2 = OnnxTensor.createTensor(env, e2Buf, emb2Shape)
-                val tBoxes = if ("input_boxes" in decoderSession.inputNames) {
-                    OnnxTensor.createTensor(env, emptyBoxBuf, longArrayOf(1L, 0L, 4L))
-                } else null
-
-                try {
-                    val inputs = buildMap<String, OnnxTensor> {
-                        put("input_points", tPoints)
-                        put("input_labels", tLabels)
-                        tBoxes?.let { put("input_boxes", it) }
-                        put("image_embeddings.0", tEmb0)
-                        put("image_embeddings.1", tEmb1)
-                        put("image_embeddings.2", tEmb2)
-                    }
-                    decoderSession.run(inputs).use { results ->
-                        val iouTensor = (results.get("iou_scores").orElse(null) ?: results.get(0)) as OnnxTensor
-                        val masksTensor = (results.get("pred_masks").orElse(null) ?: results.get(1)) as OnnxTensor
-                        val maskShape = masksTensor.info.shape
-                        val maskW = maskShape.last().toInt().coerceAtLeast(1)
-                        val maskH = maskShape[maskShape.size - 2].toInt().coerceAtLeast(1)
-                        val numMasks = if (maskShape.size >= 3) maskShape[maskShape.size - 3].toInt().coerceAtLeast(1) else 1
-
-                        val iouBuf = iouTensor.floatBuffer
-                        var bestIdx = 0
-                        var bestIou = -Float.MAX_VALUE
-                        val iouCount = min(numMasks, iouBuf.remaining())
-                        for (i in 0 until iouCount) {
-                            val v = iouBuf.get(i)
-                            if (v > bestIou) {
-                                bestIou = v
-                                bestIdx = i
-                            }
-                        }
-
-                        val maskBuf = masksTensor.floatBuffer
-                        val planeSize = maskW * maskH
-                        val offset = bestIdx * planeSize
-                        val matte = FloatArray(planeSize)
-                        val totalRem = maskBuf.remaining()
-                        for (i in 0 until planeSize) {
-                            val idx = offset + i
-                            if (idx >= totalRem) break
-                            val logit = maskBuf.get(idx).coerceIn(-12f, 12f)
-                            matte[i] = 1f / (1f + exp(-logit))
-                        }
-
-                        if (!matte.any { it > 0.45f }) {
-                            throw IllegalStateException("먼저 '+ 추가'로 남길 아이나 옷 위를 한 번 콕 찍어주세요.")
-                        }
-                        matte
-                    }
-                } finally {
-                    runCatching { tPoints.close() }
-                    runCatching { tLabels.close() }
-                    runCatching { tBoxes?.close() }
-                    runCatching { tEmb0.close() }
-                    runCatching { tEmb1.close() }
-                    runCatching { tEmb2.close() }
-                }
-            }
-        }
-    }
-
-    override fun close() {
-        runCatching { decoderSession.close() }
-    }
-}
 
 /**
  * Memory-safe on-device foreground matting engine supporting:
@@ -429,7 +255,7 @@ object SubjectCutoutEngine {
         onModelProgress: (Float) -> Unit = {}
     ): Result<Bitmap> = withContext(Dispatchers.Default) {
         runCatching {
-            val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            val working = MattePostProcessor.scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
             val inferInput = if (refinePass) prepareRefineInput(working) else working
             try {
                 if (mode == CutoutMode.SPEED) {
@@ -457,7 +283,7 @@ object SubjectCutoutEngine {
                             }
                         }
                     }
-                    buildCutoutBitmap(
+                    MattePostProcessor.buildCutoutBitmap(
                         source = working,
                         matte = rawMatte,
                         matteW = outW,
@@ -483,7 +309,7 @@ object SubjectCutoutEngine {
                             }
                         }
                     }
-                    buildCutoutBitmap(
+                    MattePostProcessor.buildCutoutBitmap(
                         source = working,
                         matte = rawMatte,
                         matteW = MODEL_INPUT_SIZE,
@@ -536,7 +362,7 @@ object SubjectCutoutEngine {
             for (i in 0 until count) {
                 matte[i] = maskBuf.get()
             }
-            return buildCutoutBitmap(
+            return MattePostProcessor.buildCutoutBitmap(
                 source = working,
                 matte = matte,
                 matteW = w,
@@ -646,9 +472,9 @@ object SubjectCutoutEngine {
                 val r = (((c ushr 16) and 0xFF) / 255f - meanR) / stdR
                 val g = (((c ushr 8) and 0xFF) / 255f - meanG) / stdG
                 val b = ((c and 0xFF) / 255f - meanB) / stdB
-                shortBuffer.put(i, floatToHalf(r))
-                shortBuffer.put(planeSize + i, floatToHalf(g))
-                shortBuffer.put(planeSize * 2 + i, floatToHalf(b))
+                shortBuffer.put(i, MattePostProcessor.floatToHalf(r))
+                shortBuffer.put(planeSize + i, MattePostProcessor.floatToHalf(g))
+                shortBuffer.put(planeSize * 2 + i, MattePostProcessor.floatToHalf(b))
             }
             byteBuffer.rewind()
             OnnxTensor.createTensor(env, byteBuffer, shape, OnnxJavaType.FLOAT16)
@@ -686,7 +512,7 @@ object SubjectCutoutEngine {
                     val sb = outTensor.byteBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
                     val count = min(total, sb.remaining())
                     for (i in 0 until count) {
-                        val v = halfToFloat(sb.get(i))
+                        val v = MattePostProcessor.halfToFloat(sb.get(i))
                         raw[i] = v
                         if (v < minVal) minVal = v
                         if (v > maxVal) maxVal = v
@@ -741,9 +567,9 @@ object SubjectCutoutEngine {
                 val r = ((c ushr 16) and 0xFF) / 255f - NORM_MEAN
                 val g = ((c ushr 8) and 0xFF) / 255f - NORM_MEAN
                 val b = (c and 0xFF) / 255f - NORM_MEAN
-                shortBuffer.put(i, floatToHalf(r))
-                shortBuffer.put(planeSize + i, floatToHalf(g))
-                shortBuffer.put(planeSize * 2 + i, floatToHalf(b))
+                shortBuffer.put(i, MattePostProcessor.floatToHalf(r))
+                shortBuffer.put(planeSize + i, MattePostProcessor.floatToHalf(g))
+                shortBuffer.put(planeSize * 2 + i, MattePostProcessor.floatToHalf(b))
             }
             byteBuffer.rewind()
             OnnxTensor.createTensor(env, byteBuffer, shape, OnnxJavaType.FLOAT16)
@@ -776,7 +602,7 @@ object SubjectCutoutEngine {
             val sb = outTensor.byteBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
             val count = min(total, sb.remaining())
             for (i in 0 until count) {
-                val v = halfToFloat(sb.get(i))
+                val v = MattePostProcessor.halfToFloat(sb.get(i))
                 raw[i] = v
                 if (v < minVal) minVal = v
                 if (v > maxVal) maxVal = v
@@ -806,247 +632,6 @@ object SubjectCutoutEngine {
         return raw
     }
 
-    private fun buildCutoutBitmap(
-        source: Bitmap,
-        matte: FloatArray,
-        matteW: Int,
-        matteH: Int,
-        addStickerBorder: Boolean,
-        refinePass: Boolean = false
-    ): Bitmap {
-        val w = source.width
-        val h = source.height
-        val srcPixels = IntArray(w * h)
-        source.getPixels(srcPixels, 0, w, 0, 0, w, h)
-
-        val fgAlpha = IntArray(w * h)
-        var fgPixelCount = 0
-        var minX = w
-        var minY = h
-        var maxX = -1
-        var maxY = -1
-
-        val scaleX = (matteW - 1).toFloat() / max(1, w - 1)
-        val scaleY = (matteH - 1).toFloat() / max(1, h - 1)
-        val edge0 = if (refinePass) 0.36f else 0.25f
-        val edge1 = if (refinePass) 0.76f else 0.70f
-
-        for (y in 0 until h) {
-            val sy = y * scaleY
-            val y0 = sy.toInt().coerceIn(0, matteH - 1)
-            val y1 = min(y0 + 1, matteH - 1)
-            val wy = sy - y0
-            val row0 = y0 * matteW
-            val row1 = y1 * matteW
-
-            for (x in 0 until w) {
-                val sx = x * scaleX
-                val x0 = sx.toInt().coerceIn(0, matteW - 1)
-                val x1 = min(x0 + 1, matteW - 1)
-                val wx = sx - x0
-
-                val p00 = matte[row0 + x0]
-                val p10 = matte[row0 + x1]
-                val p01 = matte[row1 + x0]
-                val p11 = matte[row1 + x1]
-
-                val top = p00 + (p10 - p00) * wx
-                val bottom = p01 + (p11 - p01) * wx
-                val prob = top + (bottom - top) * wy
-
-                val idx = y * w + x
-                val prevA = if (refinePass) ((srcPixels[idx] ushr 24) and 0xFF) else 255
-                val clean = smoothstep(edge0, edge1, prob)
-                val a = min(prevA, (clean * 255f).roundToInt().coerceIn(0, 255))
-                fgAlpha[idx] = a
-
-                if (a > 24) {
-                    if (a > 128) fgPixelCount++
-                    if (x < minX) minX = x
-                    if (x > maxX) maxX = x
-                    if (y < minY) minY = y
-                    if (y > maxY) maxY = y
-                }
-            }
-        }
-
-        if (fgPixelCount < (w * h * 0.002f).toInt().coerceAtLeast(32) || maxX < minX || maxY < minY) {
-            throw IllegalStateException("인물이나 옷 피사체를 찾지 못했습니다. 정면에서 전신이 잘 보이게 다시 촬영해 주세요.")
-        }
-
-        val fgW = maxX - minX + 1
-        val fgH = maxY - minY + 1
-        val borderPx = if (addStickerBorder) {
-            (min(fgW, fgH) * 0.022f).roundToInt().coerceIn(8, 22)
-        } else {
-            0
-        }
-        val pad = borderPx + 10
-
-        val cropLeft = max(0, minX - pad)
-        val cropTop = max(0, minY - pad)
-        val cropRight = min(w - 1, maxX + pad)
-        val cropBottom = min(h - 1, maxY + pad)
-
-        val outW = cropRight - cropLeft + 1
-        val outH = cropBottom - cropTop + 1
-
-        val extraLeft = max(0, pad - (minX - cropLeft))
-        val extraTop = max(0, pad - (minY - cropTop))
-        val extraRight = max(0, pad - (cropRight - maxX))
-        val extraBottom = max(0, pad - (cropBottom - maxY))
-
-        val finalW = outW + extraLeft + extraRight
-        val finalH = outH + extraTop + extraBottom
-        val cropSrc = IntArray(finalW * finalH)
-        val cropAlpha = IntArray(finalW * finalH)
-
-        for (y in 0 until outH) {
-            val srcRow = (cropTop + y) * w + cropLeft
-            val dstRow = (extraTop + y) * finalW + extraLeft
-            System.arraycopy(srcPixels, srcRow, cropSrc, dstRow, outW)
-            System.arraycopy(fgAlpha, srcRow, cropAlpha, dstRow, outW)
-        }
-
-        val outPixels = IntArray(finalW * finalH)
-        if (!addStickerBorder) {
-            for (i in outPixels.indices) {
-                val a = cropAlpha[i]
-                if (a > 0) {
-                    outPixels[i] = (cropSrc[i] and 0x00FFFFFF) or (a shl 24)
-                }
-            }
-            return Bitmap.createBitmap(outPixels, finalW, finalH, Bitmap.Config.ARGB_8888)
-        }
-
-        val distSq = computeEuclideanDistanceSq(cropAlpha, finalW, finalH, threshold = 160)
-        val outerEdge = borderPx.toFloat() + 1.0f
-        val innerEdge = max(0f, borderPx.toFloat() - 1.1f)
-
-        for (i in outPixels.indices) {
-            val fa = cropAlpha[i]
-            val dSq = distSq[i]
-            val borderAlpha = if (dSq == 0f) {
-                255
-            } else if (dSq <= outerEdge * outerEdge) {
-                val dist = sqrt(dSq)
-                (smoothstep(outerEdge, innerEdge, dist) * 255f).roundToInt().coerceIn(0, 255)
-            } else {
-                0
-            }
-
-            if (borderAlpha == 0 && fa == 0) continue
-
-            if (fa >= 254) {
-                outPixels[i] = cropSrc[i] or (0xFF shl 24)
-            } else if (fa == 0) {
-                outPixels[i] = Color.argb(borderAlpha, STICKER_R, STICKER_G, STICKER_B)
-            } else {
-                val c = cropSrc[i]
-                val sr = (c ushr 16) and 0xFF
-                val sg = (c ushr 8) and 0xFF
-                val sb = c and 0xFF
-                val t = fa / 255f
-                val outR = (sr * t + STICKER_R * (1f - t)).roundToInt().coerceIn(0, 255)
-                val outG = (sg * t + STICKER_G * (1f - t)).roundToInt().coerceIn(0, 255)
-                val outB = (sb * t + STICKER_B * (1f - t)).roundToInt().coerceIn(0, 255)
-                val outA = max(borderAlpha, fa)
-                outPixels[i] = Color.argb(outA, outR, outG, outB)
-            }
-        }
-
-        return Bitmap.createBitmap(outPixels, finalW, finalH, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun computeEuclideanDistanceSq(
-        alpha: IntArray,
-        w: Int,
-        h: Int,
-        threshold: Int
-    ): FloatArray {
-        val inf = 1e12f
-        val d = FloatArray(w * h) { i -> if (alpha[i] >= threshold) 0f else inf }
-
-        val maxDim = max(w, h)
-        val v = IntArray(maxDim)
-        val z = FloatArray(maxDim + 1)
-        val f = FloatArray(maxDim)
-
-        for (x in 0 until w) {
-            for (y in 0 until h) {
-                f[y] = d[y * w + x]
-            }
-            edt1d(f, h, v, z)
-            for (y in 0 until h) {
-                d[y * w + x] = f[y]
-            }
-        }
-
-        for (y in 0 until h) {
-            val offset = y * w
-            for (x in 0 until w) {
-                f[x] = d[offset + x]
-            }
-            edt1d(f, w, v, z)
-            for (x in 0 until w) {
-                d[offset + x] = f[x]
-            }
-        }
-        return d
-    }
-
-    private fun edt1d(f: FloatArray, n: Int, v: IntArray, z: FloatArray) {
-        var k = 0
-        v[0] = 0
-        z[0] = Float.NEGATIVE_INFINITY
-        z[1] = Float.POSITIVE_INFINITY
-
-        for (q in 1 until n) {
-            var s: Float
-            while (true) {
-                val r = v[k]
-                s = ((f[q] + q * q) - (f[r] + r * r)) / (2f * (q - r))
-                if (s > z[k]) break
-                k--
-                if (k < 0) {
-                    k = 0
-                    break
-                }
-            }
-            k++
-            v[k] = q
-            z[k] = s
-            z[k + 1] = Float.POSITIVE_INFINITY
-        }
-
-        val src = f.copyOf(n)
-        var idx = 0
-        for (q in 0 until n) {
-            while (z[idx + 1] < q) {
-                idx++
-            }
-            val r = v[idx]
-            val delta = (q - r).toFloat()
-            f[q] = min(1e12f, delta * delta + src[r])
-        }
-    }
-
-    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
-        if (edge0 == edge1) return if (x >= edge1) 1f else 0f
-        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
-    }
-
-    private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
-        val w = bitmap.width
-        val h = bitmap.height
-        val longest = max(w, h)
-        if (longest <= maxDim) return bitmap
-        val ratio = maxDim.toFloat() / longest.toFloat()
-        val targetW = max(1, (w * ratio).roundToInt())
-        val targetH = max(1, (h * ratio).roundToInt())
-        return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
-    }
 
     private fun openFollowingRedirects(startUrl: String): HttpURLConnection {
         var currentUrl = startUrl
@@ -1076,49 +661,6 @@ object SubjectCutoutEngine {
         throw IllegalStateException("모델 다운로드 리다이렉트 한도를 초과했습니다.")
     }
 
-    private fun floatToHalf(value: Float): Short {
-        val bits = java.lang.Float.floatToRawIntBits(value)
-        val sign = (bits ushr 16) and 0x8000
-        var valBits = (bits and 0x7FFFFFFF) + 0x1000
-        if (valBits >= 0x47800000) {
-            return if ((bits and 0x7FFFFFFF) >= 0x47800000) {
-                if (valBits < 0x7F800000) (sign or 0x7C00).toShort()
-                else (sign or 0x7C00 or ((bits and 0x007FFFFF) ushr 13)).toShort()
-            } else {
-                (sign or 0x7BFF).toShort()
-            }
-        }
-        if (valBits >= 0x38800000) {
-            return (sign or ((valBits - 0x38000000) ushr 13)).toShort()
-        }
-        if (valBits < 0x33000000) {
-            return sign.toShort()
-        }
-        valBits = (bits and 0x7FFFFFFF) ushr 23
-        return (sign or ((((bits and 0x7FFFFF) or 0x800000) + (0x800000 ushr (valBits - 102))) ushr (126 - valBits))).toShort()
-    }
-
-    private fun halfToFloat(half: Short): Float {
-        val h = half.toInt() and 0xFFFF
-        var mant = h and 0x03FF
-        var exp = h and 0x7C00
-        if (exp == 0x7C00) {
-            exp = 0x3FC00
-        } else if (exp != 0) {
-            exp += 0x1C000
-            if (mant == 0 && exp > 0x1C400) {
-                return java.lang.Float.intBitsToFloat(((h and 0x8000) shl 16) or (exp shl 13) or 0x3FF)
-            }
-        } else if (mant != 0) {
-            exp = 0x1C400
-            do {
-                mant = mant shl 1
-                exp -= 0x400
-            } while ((mant and 0x400) == 0)
-            mant = mant and 0x3FF
-        }
-        return java.lang.Float.intBitsToFloat(((h and 0x8000) shl 16) or ((exp or mant) shl 13))
-    }
 
     /**
      * Erases user-brushed regions from an existing cutout bitmap and crops tightly around remaining foreground.
@@ -1239,7 +781,7 @@ object SubjectCutoutEngine {
     ): Result<Sam2CutoutSession> = withContext(Dispatchers.Default) {
         runCatching {
             val (encFile, decFile) = ensureSam21Downloaded(context, onModelProgress)
-            val scaled = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            val scaled = MattePostProcessor.scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
             val working = if (scaled.config == Bitmap.Config.ARGB_8888) {
                 scaled
             } else {
@@ -1387,8 +929,8 @@ object SubjectCutoutEngine {
         addStickerBorder: Boolean
     ): Result<Bitmap> = withContext(Dispatchers.Default) {
         runCatching {
-            val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
-            buildCutoutBitmap(
+            val working = MattePostProcessor.scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            MattePostProcessor.buildCutoutBitmap(
                 source = working,
                 matte = matte,
                 matteW = matteW,
@@ -1407,7 +949,7 @@ object SubjectCutoutEngine {
         source: Bitmap
     ): Result<List<DetectedSubjectItem>> = withContext(Dispatchers.Default) {
         runCatching {
-            val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            val working = MattePostProcessor.scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
             val subjectResultOptions = SubjectSegmenterOptions.SubjectResultOptions.Builder()
                 .enableSubjectBitmap()
                 .enableConfidenceMask()
@@ -1467,7 +1009,7 @@ object SubjectCutoutEngine {
             if (chosen.isEmpty()) {
                 throw IllegalArgumentException("최소 1개의 피사체를 선택해 주세요.")
             }
-            val working = scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
+            val working = MattePostProcessor.scaleDownIfNeeded(source, MAX_OUTPUT_DIMENSION)
             val w = working.width
             val h = working.height
             val combinedMatte = FloatArray(w * h)
@@ -1488,7 +1030,7 @@ object SubjectCutoutEngine {
                     }
                 }
             }
-            buildCutoutBitmap(
+            MattePostProcessor.buildCutoutBitmap(
                 source = working,
                 matte = combinedMatte,
                 matteW = w,
