@@ -96,7 +96,7 @@ import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
 import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.media.LocationWeatherInfo
-import com.entryway.runway.ui.CalendarBgMode
+import com.entryway.runway.ui.CalendarActions
 import com.entryway.runway.ui.MainUiState
 import com.entryway.runway.ui.UpdateUiState
 import com.entryway.runway.ui.components.CutoutScanningOverlay
@@ -114,37 +114,38 @@ import kotlin.math.roundToInt
 @Composable
 fun CalendarScreen(
     state: MainUiState,
-    onStepSeason: (Int) -> Unit,
-    onSelectYearMonth: (YearMonth) -> Unit,
-    onCycleWeather: () -> Unit,
-    onSetStageMode: (StageViewMode) -> Unit,
-    onSelectDay: (Int) -> Unit,
-    onRequestDeleteDay: (Int) -> Unit,
-    onConfirmDelete: () -> Unit,
-    onDismissDelete: () -> Unit,
-    onMoveOrSwapDay: (Int, Int) -> Unit,
-    onDeleteViaDropZone: (Int) -> Unit,
-    onUndo: () -> Unit,
-    onCheckUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit,
-    onToggleStickerBorder: () -> Unit,
-    onToggleRunwayShutterSound: () -> Unit,
-    onSetCutoutMode: (CutoutMode) -> Unit,
-    onPreDownloadCutoutModel: () -> Unit,
-    onImportPhotoForDate: (LocalDate, Uri) -> Unit,
-    onOpenCameraForDate: (LocalDate) -> Unit,
-    onConfirmBgCutoutOriginal: () -> Unit,
-    onDismissBgCutoutFailure: () -> Unit,
-    onRefineDayCutout: (Int) -> Unit,
-    onOpenBrushEditor: (YearMonth, Int) -> Unit,
-    onMinimizeBgCutout: () -> Unit,
-    onRefreshCalendarWeather: () -> Unit = {},
-    onToggleStageCutoutStyle: (Int) -> Unit = {},
-    onShareMonthlyPoster: ((Uri) -> Unit) -> Unit = {},
-    onExportStageSnapshot: (Bitmap, (Uri) -> Unit) -> Unit = { _, _ -> },
-    onSetCalendarBgMode: (CalendarBgMode) -> Unit = {},
-    onSelectCalendarTheme: (String) -> Unit = {}
+    actions: CalendarActions
 ) {
+    val onStepSeason = actions.onStepSeason
+    val onSelectYearMonth = actions.onSelectYearMonth
+    val onCycleWeather = actions.onCycleWeather
+    val onSetStageMode = actions.onSetStageMode
+    val onSelectDay = actions.onSelectDay
+    val onRequestDeleteDay = actions.onRequestDeleteDay
+    val onConfirmDelete = actions.onConfirmDelete
+    val onDismissDelete = actions.onDismissDelete
+    val onMoveOrSwapDay = actions.onMoveOrSwapDay
+    val onDeleteViaDropZone = actions.onDeleteViaDropZone
+    val onUndo = actions.onUndo
+    val onCheckUpdate = actions.onCheckUpdate
+    val onInstallUpdate = actions.onInstallUpdate
+    val onToggleStickerBorder = actions.onToggleStickerBorder
+    val onToggleRunwayShutterSound = actions.onToggleRunwayShutterSound
+    val onSetCutoutMode = actions.onSetCutoutMode
+    val onPreDownloadCutoutModel = actions.onPreDownloadCutoutModel
+    val onImportPhotoForDate = actions.onImportPhotoForDate
+    val onOpenCameraForDate = actions.onOpenCameraForDate
+    val onConfirmBgCutoutOriginal = actions.onConfirmBgCutoutOriginal
+    val onDismissBgCutoutFailure = actions.onDismissBgCutoutFailure
+    val onRefineDayCutout = actions.onRefineDayCutout
+    val onOpenBrushEditor = actions.onOpenBrushEditor
+    val onMinimizeBgCutout = actions.onMinimizeBgCutout
+    val onRefreshCalendarWeather = actions.onRefreshCalendarWeather
+    val onToggleStageCutoutStyle = actions.onToggleStageCutoutStyle
+    val onShareMonthlyPoster = actions.onShareMonthlyPoster
+    val onExportStageSnapshot = actions.onExportStageSnapshot
+    val onSetCalendarBgMode = actions.onSetCalendarBgMode
+    val onSelectCalendarTheme = actions.onSelectCalendarTheme
     val context = LocalContext.current
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onRefreshCalendarWeather()

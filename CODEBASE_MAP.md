@@ -8,6 +8,7 @@
 - `app/build.gradle.kts` — App config & dependencies (`v4.12.1` / `versionCode 55`)
 - `app/src/main/AndroidManifest.xml` — `largeHeap`, ML Kit metadata, FileProvider
 - `scripts/update-map.ps1` — Automatic Kotlin symbol & line-number indexer
+- `GLOSSARY.md` & `docs/adr/` — Shared domain vocabulary & architecture decision records (ADR-0001..0003)
 - `app/src/main/res/drawable-nodpi/` — Google Flow art assets (`ic_launcher_foreground.png`, `ic_cutout_scissors.png`, `ic_settings_gear.png`)
 - `app/src/main/java/com/entryway/runway/MainActivity.kt` (20 L) - MainActivity(L10), onCreate(L11)
 
@@ -29,9 +30,10 @@
 
 ## UI, Components & Screens
 - `app/src/main/java/com/entryway/runway/ui/theme/Theme.kt` (42 L) - AppColors(L8), EntrywayRunwayTheme(L37)
-- `app/src/main/java/com/entryway/runway/ui/MainApp.kt` (285 L) - MainApp(L48)
+- `app/src/main/java/com/entryway/runway/ui/MainApp.kt` (246 L) - MainApp(L49)
 - `app/src/main/java/com/entryway/runway/ui/MainUiState.kt` (242 L) - BatchSavedItem(L30), BatchPhase(L36), CutoutEditTarget(L56), BatchFailureResolution(L65), clampYearMonth(L74), UpdateUiState(L80), CalendarBgMode(L90), MainUiState(L95), allChronologicalLooks(L188), runwayShowItems(L195), growthLineup(L207), confirmedImportItems(L223)
 - `app/src/main/java/com/entryway/runway/ui/MainViewModel.kt` (1773 L) - MainViewModel(L56), selectTab(L120), openCameraForDate(L135), stepMonth(L152), selectYearMonth(L174), cycleWeather(L195), setStageMode(L220), selectDay(L224), toggleStageCutoutStyle(L239), refreshCalendarSelectedDayWeather(L280), requestDeleteDay(L324), dismissDeleteModal(L330), confirmDeletePendingDay(L334), deleteDayWithUndo(L340), moveOrSwapDay(L369), undoCalendarAction(L413), toggleGhost(L443), toggleGuides(L444), setGhostAlpha(L445), toggleTimer(L446), onPhotoCaptured(L448), dismissCapturePreview(L454), saveCapturedPhoto(L460), importSinglePhotoForDate(L616), confirmBgCutoutSaveOriginal(L705), dismissBgCutoutFailure(L736), minimizeBgCutoutModal(L747), refineExistingCutout(L751), openCutoutBrushEditor(L834), openBatchFailureSamEditor(L878), dismissCutoutBrushEditor(L915), prepareSmartAiSession(L935), runSmartAiTouchStrokes(L978), applySmartAiCutout(L1028), applyManualCutoutErase(L1070), onCleared(L1163), refreshGalleryCandidates(L1177), addPickedPhotoUris(L1191), applyDateRange(L1204), cycleImportWindow(L1215), toggleCandidateSelection(L1221), chooseSameDayOption(L1229), clearImportCandidates(L1236), setConflictReplace(L1248), toggleUndatedAssign(L1256), toggleOutOfWindowExpanded(L1265), startBatchImport(L1269), resolveBatchFailure(L1380), closeBatchResultAndGoToCalendar(L1386), setRunwayMode(L1395), openCalendarDate(L1399), toggleRunwayBeforeAfterMonochrome(L1419), openLookbookCoverModal(L1423), dismissLookbookCoverModal(L1427), selectRunwayEdition(L1431), selectRunwayBackdrop(L1443), toggleRunwayAutoRotateBackdrop(L1454), setRunwayBackdropBlur(L1464), setRunwayPeriod(L1468), setCustomBackdropUri(L1472), enrichMissingRunwayMetadata(L1482), saveRunwayStagePoster(L1546), exportAndShareMonthlyPoster(L1561), exportStageSnapshot(L1595), setCalendarBgMode(L1622), selectCalendarTheme(L1633), setCutoutMode(L1651), toggleStickerBorder(L1662), toggleRunwayShutterSound(L1666), preDownloadCutoutModel(L1670), checkForAppUpdate(L1706), downloadAndInstallUpdate(L1728)
+- `app/src/main/java/com/entryway/runway/ui/ScreenActions.kt` (121 L) - CalendarActions(L19), RunwayActions(L56)
 - `app/src/main/java/com/entryway/runway/ui/components/CutoutBrushEditorModal.kt` (856 L) - CutoutBrushEditorModal(L99)
 - `app/src/main/java/com/entryway/runway/ui/components/CutoutScanningOverlay.kt` (329 L) - randomCutoutCaptions(L90), CutoutScanningOverlay(L113)
 - `app/src/main/java/com/entryway/runway/ui/components/EditorialRunwayCatwalk.kt` (1029 L) - EditorialBackdropRenderer(L188), EditorialRunwayStage(L255), triggerPoke(L500)
@@ -44,15 +46,18 @@
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarSettingsSheet.kt` (512 L) - CalendarSettingsSheet(L45)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarThemeUi.kt` (50 L) - CalendarUiColors(L10)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarWeatherFx.kt` (596 L) - StageModeThemeIcon(L49), StageWeatherThemeIcon(L175), IllustratedWeatherOverlay(L324), WeatherParticleCanvas(L462)
-- `app/src/main/java/com/entryway/runway/ui/screens/CalendarScreen.kt` (1279 L) - CalendarScreen(L115)
+- `app/src/main/java/com/entryway/runway/ui/screens/CalendarScreen.kt` (1280 L) - CalendarScreen(L115)
 - `app/src/main/java/com/entryway/runway/ui/screens/CameraScreen.kt` (602 L) - CameraScreen(L87), triggerCapture(L117)
 - `app/src/main/java/com/entryway/runway/ui/screens/ImportScreen.kt` (886 L) - ImportScreen(L71)
 - `app/src/main/java/com/entryway/runway/ui/screens/runway/RunwayBeforeAfterStage.kt` (484 L) - CurtainPickTarget(L77), CompactCurtainCard(L84), BeforeAfterCurtainStage(L165)
 - `app/src/main/java/com/entryway/runway/ui/screens/runway/RunwayGrowthStages.kt` (450 L) - GrowthCompareMode(L66), GrowthHeightRulerStage(L73), GrowthFilmTimelapseStage(L267), decodeLookBitmap(L417), measureCutoutHeadTopFrac(L429)
 - `app/src/main/java/com/entryway/runway/ui/screens/runway/RunwayLookbookAndSheets.kt` (530 L) - RunwaySheet(L58), LookbookContactSheetStage(L65), EditionAndBackdropSheet(L240), DirectionSettingsSheet(L417)
-- `app/src/main/java/com/entryway/runway/ui/screens/RunwayScreen.kt` (635 L) - RunwayScreen(L72)
+- `app/src/main/java/com/entryway/runway/ui/screens/RunwayScreen.kt` (637 L) - RunwayScreen(L73)
 
 ## Unit Tests
+- `app/src/test/java/com/entryway/runway/AppUpdaterTest.kt` (45 L) - AppUpdaterTest(L8), extractSemver_parsesTaggedAndPreReleaseVersions(L11), compareSemver_comparesMajorMinorPatchAccurately(L19), compareSemver_handlesPartialStringsWithoutThrowing(L28), extractThenCompare_ordersGithubReleaseTags(L35), extractSemver_prefersFirstNumericTriplet(L42)
 - `app/src/test/java/com/entryway/runway/DioramaMathTest.kt` (64 L) - DioramaMathTest(L9), lerpFloat_returnsEndpointsAndMidpoint(L12), computePanoramaSize_handlesSquareAndWideAspects(L19), computeMaxLayerShiftPx_neverNegativeAndWideIsOver2xSquare(L36), computePanBasePx_clampsInputAndPreservesZeroEdgeGapInvariant(L46), computeL4DropPx_clampsFractionToZeroAndPointOneEight(L59)
 - `app/src/test/java/com/entryway/runway/ImportClassifierTest.kt` (103 L) - ImportClassifierTest(L11), timeWindow_usesHalfOpenInterval_excludes0759And1100(L24), classify_filtersByDateRangeAndSeparatesConflictsAndUndated(L34), classifySelected_keepsAllDatesAndTimesWithoutFilteringAndDetectsCrossMonthConflicts(L75)
+- `app/src/test/java/com/entryway/runway/MainUiStateTest.kt` (126 L) - MainUiStateTest(L17), clampYearMonth_respectsMinMaxBounds(L37), allChronologicalLooks_sortsMonthsAndDaysAscending(L44), runwayShowItems_filtersWeekMonthAllCorrectly(L57), growthLineup_prefersMultiYearMatchOtherwiseLatest5InMonth(L73), confirmedImportItems_respectsSelectionsConflictsAndAssignedUndated(L92)
 - `app/src/test/java/com/entryway/runway/MatteMathTest.kt` (50 L) - MatteMathTest(L7), smoothstep_clampsAndInterpolatesMidpoint(L10), floatToHalf_and_halfToFloat_roundTripKeyValues(L17), computeEuclideanDistanceSq_singleCenterSeedProducesExactSqDistances(L27), computeEuclideanDistanceSq_fullyOpaqueMaskHasAllZeroDistances(L43)
+- `app/src/test/java/com/entryway/runway/ThemeAndSeasonTest.kt` (60 L) - ThemeAndSeasonTest(L15), calendarThemeCatalog_hasUniqueNonBlankIds(L18), findCalendarTheme_resolvesKnownIdsAndFallsBackOnUnknown(L26), doodleBeach_has5LayerWidePanoramaSpec(L33), doodleField_hasSquare4BackgroundLayerSpec(L42), seasonForYearMonth_mapsAll12MonthsCorrectly(L51)

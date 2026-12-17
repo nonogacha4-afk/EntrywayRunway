@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,6 +48,8 @@ import java.time.YearMonth
 @Composable
 fun MainApp(viewModel: MainViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val calendarActions = remember(viewModel) { viewModel.toCalendarActions() }
+    val runwayActions = remember(viewModel) { viewModel.toRunwayActions() }
     val isCamera = state.activeTab == MainTab.CAMERA
 
     BackHandler(enabled = state.editingCutoutTarget != null || state.activeTab != MainTab.CALENDAR) {
@@ -108,36 +111,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
             when (state.activeTab) {
                 MainTab.CALENDAR -> CalendarScreen(
                     state = state,
-                    onStepSeason = viewModel::stepMonth,
-                    onSelectYearMonth = viewModel::selectYearMonth,
-                    onCycleWeather = viewModel::cycleWeather,
-                    onSetStageMode = viewModel::setStageMode,
-                    onSelectDay = viewModel::selectDay,
-                    onRequestDeleteDay = viewModel::requestDeleteDay,
-                    onConfirmDelete = viewModel::confirmDeletePendingDay,
-                    onDismissDelete = viewModel::dismissDeleteModal,
-                    onMoveOrSwapDay = viewModel::moveOrSwapDay,
-                    onDeleteViaDropZone = viewModel::deleteDayWithUndo,
-                    onUndo = viewModel::undoCalendarAction,
-                    onCheckUpdate = { viewModel.checkForAppUpdate(silent = false) },
-                    onInstallUpdate = viewModel::downloadAndInstallUpdate,
-                    onToggleStickerBorder = viewModel::toggleStickerBorder,
-                    onToggleRunwayShutterSound = viewModel::toggleRunwayShutterSound,
-                    onSetCutoutMode = viewModel::setCutoutMode,
-                    onPreDownloadCutoutModel = viewModel::preDownloadCutoutModel,
-                    onImportPhotoForDate = viewModel::importSinglePhotoForDate,
-                    onOpenCameraForDate = viewModel::openCameraForDate,
-                    onConfirmBgCutoutOriginal = viewModel::confirmBgCutoutSaveOriginal,
-                    onDismissBgCutoutFailure = viewModel::dismissBgCutoutFailure,
-                    onRefineDayCutout = viewModel::refineExistingCutout,
-                    onOpenBrushEditor = { ym, day -> viewModel.openCutoutBrushEditor(ym, day, fromImportBatch = false) },
-                    onMinimizeBgCutout = viewModel::minimizeBgCutoutModal,
-                    onRefreshCalendarWeather = viewModel::refreshCalendarSelectedDayWeather,
-                    onToggleStageCutoutStyle = viewModel::toggleStageCutoutStyle,
-                    onShareMonthlyPoster = viewModel::exportAndShareMonthlyPoster,
-                    onExportStageSnapshot = viewModel::exportStageSnapshot,
-                    onSetCalendarBgMode = viewModel::setCalendarBgMode,
-                    onSelectCalendarTheme = viewModel::selectCalendarTheme
+                    actions = calendarActions
                 )
                 MainTab.CAMERA -> CameraScreen(
                     state = state,
@@ -169,20 +143,7 @@ fun MainApp(viewModel: MainViewModel = viewModel()) {
                 )
                 MainTab.RUNWAY -> RunwayScreen(
                     state = state,
-                    onSetRunwayMode = viewModel::setRunwayMode,
-                    onSelectEdition = viewModel::selectRunwayEdition,
-                    onSelectBackdrop = viewModel::selectRunwayBackdrop,
-                    onToggleAutoRotateBackdrop = viewModel::toggleRunwayAutoRotateBackdrop,
-                    onPickCustomBackdrop = viewModel::setCustomBackdropUri,
-                    onSetBackdropBlur = viewModel::setRunwayBackdropBlur,
-                    onSetPeriod = viewModel::setRunwayPeriod,
-                    onToggleBeforeAfterMonochrome = viewModel::toggleRunwayBeforeAfterMonochrome,
-                    onJumpToCalendarDate = viewModel::openCalendarDate,
-                    onInspectLookbookItem = viewModel::openLookbookCoverModal,
-                    onDismissLookbookInspect = viewModel::dismissLookbookCoverModal,
-                    onSaveLookCoverPoster = { item -> viewModel.saveRunwayStagePoster(item) },
-                    onSavePoster = { viewModel.saveRunwayStagePoster(null) },
-                    onRefreshWeatherMetadata = viewModel::enrichMissingRunwayMetadata
+                    actions = runwayActions
                 )
             }
         }

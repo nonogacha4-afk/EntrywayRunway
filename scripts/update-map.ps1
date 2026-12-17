@@ -65,6 +65,7 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine("- ``app/build.gradle.kts`` $em App config & dependencies (``v$verName`` / ``versionCode $verCode``)")
 [void]$sb.AppendLine("- ``app/src/main/AndroidManifest.xml`` $em ``largeHeap``, ML Kit metadata, FileProvider")
 [void]$sb.AppendLine("- ``scripts/update-map.ps1`` $em Automatic Kotlin symbol & line-number indexer")
+[void]$sb.AppendLine("- ``GLOSSARY.md`` & ``docs/adr/`` $em Shared domain vocabulary & architecture decision records (ADR-0001..0003)")
 [void]$sb.AppendLine("- ``app/src/main/res/drawable-nodpi/`` $em Google Flow art assets (``ic_launcher_foreground.png``, ``ic_cutout_scissors.png``, ``ic_settings_gear.png``)")
 foreach ($f in $coreFiles) {
     [void]$sb.AppendLine((Get-FileIndexEntry -FilePath $f.FullName -BaseRoot $ProjectRoot))

@@ -61,6 +61,7 @@ import com.entryway.runway.data.RunwayLookItem
 import com.entryway.runway.data.RunwayMode
 import com.entryway.runway.data.RunwayPeriod
 import com.entryway.runway.ui.MainUiState
+import com.entryway.runway.ui.RunwayActions
 import com.entryway.runway.ui.components.EditorialBackdropRenderer
 import com.entryway.runway.ui.components.EditorialRunwayStage
 import com.entryway.runway.ui.components.PaperDollStand
@@ -71,21 +72,22 @@ import java.time.YearMonth
 @Composable
 fun RunwayScreen(
     state: MainUiState,
-    onSetRunwayMode: (RunwayMode) -> Unit,
-    onSelectEdition: (MagazineEdition) -> Unit,
-    onSelectBackdrop: (String) -> Unit,
-    onToggleAutoRotateBackdrop: () -> Unit,
-    onPickCustomBackdrop: (Uri) -> Unit,
-    onSetBackdropBlur: (Float) -> Unit,
-    onSetPeriod: (RunwayPeriod) -> Unit,
-    onToggleBeforeAfterMonochrome: () -> Unit,
-    onJumpToCalendarDate: (YearMonth, Int) -> Unit,
-    onInspectLookbookItem: (RunwayLookItem) -> Unit,
-    onDismissLookbookInspect: () -> Unit,
-    onSaveLookCoverPoster: (RunwayLookItem) -> Unit,
-    onSavePoster: () -> Unit,
-    onRefreshWeatherMetadata: () -> Unit
+    actions: RunwayActions
 ) {
+    val onSetRunwayMode = actions.onSetRunwayMode
+    val onSelectEdition = actions.onSelectEdition
+    val onSelectBackdrop = actions.onSelectBackdrop
+    val onToggleAutoRotateBackdrop = actions.onToggleAutoRotateBackdrop
+    val onPickCustomBackdrop = actions.onPickCustomBackdrop
+    val onSetBackdropBlur = actions.onSetBackdropBlur
+    val onSetPeriod = actions.onSetPeriod
+    val onToggleBeforeAfterMonochrome = actions.onToggleBeforeAfterMonochrome
+    val onJumpToCalendarDate = actions.onJumpToCalendarDate
+    val onInspectLookbookItem = actions.onInspectLookbookItem
+    val onDismissLookbookInspect = actions.onDismissLookbookInspect
+    val onSaveLookCoverPoster = actions.onSaveLookCoverPoster
+    val onSavePoster = actions.onSavePoster
+    val onRefreshWeatherMetadata = actions.onRefreshWeatherMetadata
     val context = LocalContext.current
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPickCustomBackdrop(uri)
