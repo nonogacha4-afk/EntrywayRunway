@@ -12,8 +12,8 @@ android {
         applicationId = "com.entryway.runway"
         minSdk = 26
         targetSdk = 35
-        versionCode = 56
-        versionName = "4.12.2"
+        versionCode = 57
+        versionName = "4.13.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -1,11 +1,11 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Auto-indexed Line Map (`v4.12.2`, `versionCode = 56`). Refresh after edits with:
+> Auto-indexed Line Map (`v4.13.0`, `versionCode = 57`). Refresh after edits with:
 > `powershell -ExecutionPolicy Bypass -File scripts/update-map.ps1`
 
 ## Build, Scripts & Resources
 - `gradle/libs.versions.toml` — Version catalog (AGP, Kotlin, Compose BOM, CameraX, ONNX Runtime, ML Kit, MediaPipe, Coil)
-- `app/build.gradle.kts` — App config & dependencies (`v4.12.2` / `versionCode 56`)
+- `app/build.gradle.kts` — App config & dependencies (`v4.13.0` / `versionCode 57`)
 - `app/src/main/AndroidManifest.xml` — `largeHeap`, ML Kit metadata, FileProvider
 - `scripts/update-map.ps1` — Automatic Kotlin symbol & line-number indexer
 - `scripts/prune-releases.ps1` — Prunes older GitHub releases & orphan tags (max 5 retained)
