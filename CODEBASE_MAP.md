@@ -8,7 +8,8 @@
 - `app/build.gradle.kts` — App config & dependencies (`v4.12.2` / `versionCode 56`)
 - `app/src/main/AndroidManifest.xml` — `largeHeap`, ML Kit metadata, FileProvider
 - `scripts/update-map.ps1` — Automatic Kotlin symbol & line-number indexer
-- `GLOSSARY.md` & `docs/adr/` — Shared domain vocabulary & architecture decision records (ADR-0001..0003)
+- `scripts/prune-releases.ps1` — Prunes older GitHub releases & orphan tags (max 5 retained)
+- `GLOSSARY.md` & `docs/adr/` — Shared domain vocabulary & architecture decision records (ADR-0001..0004)
 - `app/src/main/res/drawable-nodpi/` — Google Flow art assets (`ic_launcher_foreground.png`, `ic_cutout_scissors.png`, `ic_settings_gear.png`)
 - `app/src/main/java/com/entryway/runway/MainActivity.kt` (20 L) - MainActivity(L10), onCreate(L11)
 
