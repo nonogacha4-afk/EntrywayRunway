@@ -1,11 +1,11 @@
 # CODEBASE_MAP.md — EntrywayRunway (현관 런웨이 Android)
 
-> Auto-indexed Line Map (`v4.13.0`, `versionCode = 57`). Refresh after edits with:
+> Auto-indexed Line Map (`v4.13.1`, `versionCode = 58`). Refresh after edits with:
 > `powershell -ExecutionPolicy Bypass -File scripts/update-map.ps1`
 
 ## Build, Scripts & Resources
 - `gradle/libs.versions.toml` — Version catalog (AGP, Kotlin, Compose BOM, CameraX, ONNX Runtime, ML Kit, MediaPipe, Coil)
-- `app/build.gradle.kts` — App config & dependencies (`v4.13.0` / `versionCode 57`)
+- `app/build.gradle.kts` — App config & dependencies (`v4.13.1` / `versionCode 58`)
 - `app/src/main/AndroidManifest.xml` — `largeHeap`, ML Kit metadata, FileProvider
 - `scripts/update-map.ps1` — Automatic Kotlin symbol & line-number indexer
 - `scripts/prune-releases.ps1` — Prunes older GitHub releases & orphan tags (max 5 retained)
@@ -19,7 +19,7 @@
 - `app/src/main/java/com/entryway/runway/data/OutfitModels.kt` (223 L) - MainTab(L6), SeasonId(L13), WeatherType(L20), SeasonPreset(L27), seasonForYearMonth(L38), StageViewMode(L59), SaveType(L65), OutfitRecord(L70), ImportDatePreset(L82), ImportWindow(L90), ImportCandidate(L103), RunwayMode(L114), RunwayTransitionStyle(L119), RunwayPeriod(L125), MagazineEdition(L131), RunwayLookItem(L178), BackdropVisual(L183), RunwayBackdrop(L189)
 - `app/src/main/java/com/entryway/runway/data/OutfitRepository.kt` (147 L) - OutfitRepository(L16), loadRecordsByMonth(L26), persistAll(L80), saveOriginalBitmap(L105), saveCutoutBitmap(L113), saveBitmapToGallery(L121)
 - `app/src/main/java/com/entryway/runway/domain/BrushEditorHistory.kt` (39 L) - BrushEditorHistory(L9), push(L16), undo(L19), redo(L23), clear(L27)
-- `app/src/main/java/com/entryway/runway/domain/DioramaMath.kt` (37 L) - DioramaMath(L7), lerpFloat(L14), computePanoramaSize(L17), computeMaxLayerShiftPx(L23), computePanBasePx(L26), computeL4DropPx(L35)
+- `app/src/main/java/com/entryway/runway/domain/DioramaMath.kt` (49 L) - DioramaMath(L7), lerpFloat(L14), computePanoramaSize(L17), computeMaxLayerShiftPx(L23), computePanBasePx(L26), computeL4DropPx(L35), stepExponentialSmoothing(L38)
 - `app/src/main/java/com/entryway/runway/domain/DownloadProgressTracker.kt` (66 L) - DownloadProgressSnapshot(L9), DownloadProgressTracker(L25), computeRate(L31), formatBytesMb(L36), formatSpeed(L41), formatProgressLabel(L50), validateDownloadedApk(L61)
 - `app/src/main/java/com/entryway/runway/domain/ImportClassifier.kt` (212 L) - SameDayGroup(L7), ExistingDateConflict(L14), UndatedItem(L22), ClassifiedImportResult(L27), ImportClassifier(L35), isInDateRange(L37), isInTimeWindow(L45), classify(L50), classifySelected(L141)
 - `app/src/main/java/com/entryway/runway/media/CutoutModels.kt` (189 L) - CutoutMode(L18), ManualEraseStroke(L24), SmartStrokeMode(L29), SmartTouchStroke(L34), DetectedSubjectItem(L39), EncodedSam2Embeddings(L49), Sam2CutoutSession(L63), segmentPoints(L76), close(L186)
@@ -42,7 +42,7 @@
 - `app/src/main/java/com/entryway/runway/ui/components/EditorialRunwayCatwalk.kt` (1029 L) - EditorialBackdropRenderer(L188), EditorialRunwayStage(L255), triggerPoke(L500)
 - `app/src/main/java/com/entryway/runway/ui/components/OutfitImageHelper.kt` (71 L) - rememberDrawableId(L18), resolveDrawableId(L26), OutfitRecordVisual(L31), CandidateVisual(L55)
 - `app/src/main/java/com/entryway/runway/ui/components/PaperDollStand.kt` (271 L) - PaperDollStand(L54), triggerPoke(L146)
-- `app/src/main/java/com/entryway/runway/ui/components/TiltParallaxSensor.kt` (99 L) - rememberTiltParallax(L26)
+- `app/src/main/java/com/entryway/runway/ui/components/TiltParallaxSensor.kt` (127 L) - rememberTiltParallax(L38)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarDayCell.kt` (302 L) - DayCellParams(L58), CalendarDayCell(L76)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarDioramaStage.kt` (986 L) - ArtwallStageParams(L99), SeasonalArtwallStage(L120)
 - `app/src/main/java/com/entryway/runway/ui/screens/calendar/CalendarModals.kt` (358 L) - CalendarDeleteConfirmDialog(L43), CalendarDayActionOverlay(L87), CalendarBgCutoutFailedDialog(L218), CalendarMonthPickerOverlay(L262)
@@ -60,7 +60,7 @@
 ## Unit Tests
 - `app/src/test/java/com/entryway/runway/AppUpdaterTest.kt` (45 L) - AppUpdaterTest(L8), extractSemver_parsesTaggedAndPreReleaseVersions(L11), compareSemver_comparesMajorMinorPatchAccurately(L19), compareSemver_handlesPartialStringsWithoutThrowing(L28), extractThenCompare_ordersGithubReleaseTags(L35), extractSemver_prefersFirstNumericTriplet(L42)
 - `app/src/test/java/com/entryway/runway/BrushEditorHistoryTest.kt` (71 L) - BrushEditorHistoryTest(L10), push_appendsStrokeAndClearsRedoStack(L18), undoAndRedo_preserveLifoOrderAndHandleEmptySafely(L33), clear_resetsBothUndoAndRedoStacks(L55), clampBrushFraction_and_brushRadiusPx_enforceBoundsAndScale(L63)
-- `app/src/test/java/com/entryway/runway/DioramaMathTest.kt` (64 L) - DioramaMathTest(L9), lerpFloat_returnsEndpointsAndMidpoint(L12), computePanoramaSize_handlesSquareAndWideAspects(L19), computeMaxLayerShiftPx_neverNegativeAndWideIsOver2xSquare(L36), computePanBasePx_clampsInputAndPreservesZeroEdgeGapInvariant(L46), computeL4DropPx_clampsFractionToZeroAndPointOneEight(L59)
+- `app/src/test/java/com/entryway/runway/DioramaMathTest.kt` (87 L) - DioramaMathTest(L9), lerpFloat_returnsEndpointsAndMidpoint(L12), computePanoramaSize_handlesSquareAndWideAspects(L19), computeMaxLayerShiftPx_neverNegativeAndWideIsOver2xSquare(L36), computePanBasePx_clampsInputAndPreservesZeroEdgeGapInvariant(L46), computeL4DropPx_clampsFractionToZeroAndPointOneEight(L59), stepExponentialSmoothing_handlesZeroOrNegativeDtAndNeverOvershoots(L66), stepExponentialSmoothing_isFrameRateInvariant(L81)
 - `app/src/test/java/com/entryway/runway/DownloadProgressTrackerTest.kt` (57 L) - DownloadProgressTrackerTest(L10), computeRate_handlesZeroOrNegativeElapsedSafely(L13), formatSpeed_distinguishesKbAndMbPerSec(L20), formatProgressLabel_includesPercentSizeAndSpeedWhenKnown(L27), formatProgressLabel_fallsBackCleanlyWhenTotalUnknown(L40), validateDownloadedApk_rejectsEmptyOrTruncatedFiles(L50)
 - `app/src/test/java/com/entryway/runway/ImportClassifierTest.kt` (103 L) - ImportClassifierTest(L11), timeWindow_usesHalfOpenInterval_excludes0759And1100(L24), classify_filtersByDateRangeAndSeparatesConflictsAndUndated(L34), classifySelected_keepsAllDatesAndTimesWithoutFilteringAndDetectsCrossMonthConflicts(L75)
 - `app/src/test/java/com/entryway/runway/MainUiStateTest.kt` (126 L) - MainUiStateTest(L17), clampYearMonth_respectsMinMaxBounds(L37), allChronologicalLooks_sortsMonthsAndDaysAscending(L44), runwayShowItems_filtersWeekMonthAllCorrectly(L57), growthLineup_prefersMultiYearMatchOtherwiseLatest5InMonth(L73), confirmedImportItems_respectsSelectionsConflictsAndAssignedUndated(L92)

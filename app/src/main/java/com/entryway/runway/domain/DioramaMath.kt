@@ -34,4 +34,16 @@ object DioramaMath {
 
     fun computeL4DropPx(panoHPx: Float, dropFraction: Float): Float =
         panoHPx * 0.18f * dropFraction.coerceIn(0f, 1f)
+
+    fun stepExponentialSmoothing(
+        current: Float,
+        target: Float,
+        speed: Float,
+        dtSec: Float
+    ): Float {
+        val clampedDt = dtSec.coerceIn(0f, 0.05f)
+        if (clampedDt == 0f || speed <= 0f) return current
+        val alpha = 1f - kotlin.math.exp(-speed * clampedDt)
+        return current + (target - current) * alpha
+    }
 }

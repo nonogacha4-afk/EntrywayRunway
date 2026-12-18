@@ -61,4 +61,27 @@ class DioramaMathTest {
         assertEquals(180f, DioramaMath.computeL4DropPx(panoHPx = 1000f, dropFraction = 1.0f), 1e-5f)
         assertEquals(180f, DioramaMath.computeL4DropPx(panoHPx = 1000f, dropFraction = 1.4f), 1e-5f)
     }
+
+    @Test
+    fun stepExponentialSmoothing_handlesZeroOrNegativeDtAndNeverOvershoots() {
+        assertEquals(0.2f, DioramaMath.stepExponentialSmoothing(0.2f, 1.0f, 10f, 0f), 1e-6f)
+        assertEquals(0.2f, DioramaMath.stepExponentialSmoothing(0.2f, 1.0f, 10f, -0.016f), 1e-6f)
+
+        val stepped = DioramaMath.stepExponentialSmoothing(0.2f, 1.0f, 10f, 1f / 60f)
+        assertTrue(stepped > 0.2f && stepped < 1.0f)
+
+        // Large dt is clamped to 0.05s so resume spikes never jump to target instantly
+        val spike = DioramaMath.stepExponentialSmoothing(0f, 1.0f, 10f, 10f)
+        val clamped = DioramaMath.stepExponentialSmoothing(0f, 1.0f, 10f, 0.05f)
+        assertEquals(clamped, spike, 1e-6f)
+        assertTrue(spike < 1.0f)
+    }
+
+    @Test
+    fun stepExponentialSmoothing_isFrameRateInvariant() {
+        val one60HzStep = DioramaMath.stepExponentialSmoothing(0f, 1.0f, 10f, 1f / 60f)
+        val half120Hz = DioramaMath.stepExponentialSmoothing(0f, 1.0f, 10f, 1f / 120f)
+        val two120HzSteps = DioramaMath.stepExponentialSmoothing(half120Hz, 1.0f, 10f, 1f / 120f)
+        assertEquals(one60HzStep, two120HzSteps, 1e-5f)
+    }
 }

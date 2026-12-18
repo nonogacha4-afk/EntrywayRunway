@@ -7,19 +7,31 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.entryway.runway.domain.DioramaMath
+import kotlinx.coroutines.isActive
+import kotlin.math.abs
+
+private class TiltTargetHolder {
+    @Volatile var targetX: Float = 0f
+    @Volatile var targetY: Float = 0f
+}
 
 /**
  * Lifecycle-aware, permission-free 2.5D tilt parallax sensor.
- * Uses TYPE_GRAVITY (falling back to TYPE_ACCELEROMETER) with low-pass smoothing
- * centered around a natural handheld viewing angle so hand tremor never causes jitter.
+ * Samples TYPE_GRAVITY (falling back to TYPE_ACCELEROMETER) at SENSOR_DELAY_GAME
+ * and smoothly interpolates on every display vsync frame (60-120fps) via exponential
+ * smoothing so left/right handheld tilting has zero staircase stutter.
  * Returns normalized Offset(x in -1f..1f, y in -1f..1f).
  */
 @Composable
@@ -27,6 +39,7 @@ fun rememberTiltParallax(): State<Offset> {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val tiltState = remember { mutableStateOf(Offset.Zero) }
+    val targetHolder = remember { TiltTargetHolder() }
 
     DisposableEffect(context, lifecycleOwner) {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -37,9 +50,6 @@ fun rememberTiltParallax(): State<Offset> {
             return@DisposableEffect onDispose {}
         }
 
-        var smoothX = 0f
-        var smoothY = 0f
-        val alpha = 0.18f
         val baselineY = 6.5f
         val tiltRange = 2.4f
         var registered = false
@@ -48,16 +58,8 @@ fun rememberTiltParallax(): State<Offset> {
             override fun onSensorChanged(event: SensorEvent) {
                 val rawX = event.values.getOrNull(0) ?: return
                 val rawY = event.values.getOrNull(1) ?: return
-                val targetX = (-rawX / tiltRange).coerceIn(-1f, 1f)
-                val targetY = ((rawY - baselineY) / tiltRange).coerceIn(-1f, 1f)
-                smoothX += (targetX - smoothX) * alpha
-                smoothY += (targetY - smoothY) * alpha
-                val clampedX = smoothX.coerceIn(-1f, 1f)
-                val clampedY = smoothY.coerceIn(-1f, 1f)
-                val prev = tiltState.value
-                if (kotlin.math.abs(clampedX - prev.x) > 0.004f || kotlin.math.abs(clampedY - prev.y) > 0.004f) {
-                    tiltState.value = Offset(x = clampedX, y = clampedY)
-                }
+                targetHolder.targetX = (-rawX / tiltRange).coerceIn(-1f, 1f)
+                targetHolder.targetY = ((rawY - baselineY) / tiltRange).coerceIn(-1f, 1f)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -65,7 +67,7 @@ fun rememberTiltParallax(): State<Offset> {
 
         fun registerIfNeeded() {
             if (!registered) {
-                registered = sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+                registered = sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
             }
         }
 
@@ -92,6 +94,32 @@ fun rememberTiltParallax(): State<Offset> {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             unregisterIfNeeded()
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var curX = tiltState.value.x
+            var curY = tiltState.value.y
+            var prevNanos = 0L
+            while (isActive) {
+                withFrameNanos { frameNanos ->
+                    if (prevNanos == 0L) {
+                        prevNanos = frameNanos
+                        return@withFrameNanos
+                    }
+                    val dtSec = (frameNanos - prevNanos) / 1_000_000_000f
+                    prevNanos = frameNanos
+                    val nextX = DioramaMath.stepExponentialSmoothing(curX, targetHolder.targetX, speed = 10f, dtSec = dtSec)
+                    val nextY = DioramaMath.stepExponentialSmoothing(curY, targetHolder.targetY, speed = 10f, dtSec = dtSec)
+                    curX = nextX.coerceIn(-1f, 1f)
+                    curY = nextY.coerceIn(-1f, 1f)
+                    val prev = tiltState.value
+                    if (abs(curX - prev.x) > 0.0005f || abs(curY - prev.y) > 0.0005f) {
+                        tiltState.value = Offset(x = curX, y = curY)
+                    }
+                }
+            }
         }
     }
 
