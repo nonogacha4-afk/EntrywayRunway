@@ -44,6 +44,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
 import com.entryway.runway.R
 import com.entryway.runway.ui.theme.AppColors
 import kotlinx.coroutines.delay
@@ -277,6 +282,25 @@ fun CutoutScanningOverlay(
                 }
             }
             if (unusedTick < 0) Unit
+        }
+
+        // Subtle Lottie vector sparkle accent around the craft scanning perimeter
+        val sparkleComposition by rememberLottieComposition(
+            LottieCompositionSpec.RawRes(R.raw.lottie_cutout_sparkle)
+        )
+        val sparkleProgress by animateLottieCompositionAsState(
+            composition = sparkleComposition,
+            iterations = LottieConstants.IterateForever
+        )
+        if (sparkleComposition != null) {
+            LottieAnimation(
+                composition = sparkleComposition,
+                progress = { sparkleProgress },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .size(46.dp)
+            )
         }
 
         // Gliding 360° Perimeter Google Flow Craft Scissors

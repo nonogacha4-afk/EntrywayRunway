@@ -129,6 +129,7 @@ fun CalendarScreen(
     val onUndo = actions.onUndo
     val onCheckUpdate = actions.onCheckUpdate
     val onInstallUpdate = actions.onInstallUpdate
+    val onCancelUpdateDownload = actions.onCancelUpdateDownload
     val onToggleStickerBorder = actions.onToggleStickerBorder
     val onToggleRunwayShutterSound = actions.onToggleRunwayShutterSound
     val onSetCutoutMode = actions.onSetCutoutMode
@@ -1273,6 +1274,7 @@ fun CalendarScreen(
                 onPreDownloadCutoutModel = onPreDownloadCutoutModel,
                 onCheckUpdate = onCheckUpdate,
                 onInstallUpdate = onInstallUpdate,
+                onCancelUpdateDownload = onCancelUpdateDownload,
                 onDismiss = { showUpdateSheet = false }
             )
         }

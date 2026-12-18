@@ -18,6 +18,7 @@ import com.entryway.runway.data.MagazineEdition
 import com.entryway.runway.data.MainTab
 import com.entryway.runway.data.OutfitRecord
 import com.entryway.runway.data.OutfitRepository
+import com.entryway.runway.data.ReleaseInfo
 import com.entryway.runway.data.RunwayLookItem
 import com.entryway.runway.data.RunwayMode
 import com.entryway.runway.data.RunwayPeriod
@@ -25,6 +26,7 @@ import com.entryway.runway.data.SaveType
 import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
 import com.entryway.runway.data.seasonForYearMonth
+import com.entryway.runway.domain.DownloadProgressSnapshot
 import com.entryway.runway.domain.ImportClassifier
 import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.media.GalleryScanner
@@ -104,6 +106,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var metadataBackfillRunning = false
     private var calendarWeatherJob: Job? = null
     private var stylizeJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    private var lastAvailableRelease: ReleaseInfo? = null
 
     init {
         viewModelScope.launch {
@@ -1711,6 +1715,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val res = AppUpdater.checkLatestRelease(_uiState.value.currentAppVersion)
             res.onSuccess { release ->
                 if (release != null) {
+                    lastAvailableRelease = release
                     _uiState.update { it.copy(updateState = UpdateUiState.Available(release)) }
                 } else if (!silent) {
                     _uiState.update { it.copy(updateState = UpdateUiState.UpToDate) }
@@ -1729,18 +1734,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val st = _uiState.value
         val release = when (val u = st.updateState) {
             is UpdateUiState.Available -> u.release
+            is UpdateUiState.Error -> lastAvailableRelease ?: run {
+                checkForAppUpdate(silent = false)
+                return
+            }
             is UpdateUiState.ReadyToInstall -> {
                 AppUpdater.launchApkInstaller(getApplication(), u.apkFile)
                 return
             }
             else -> return
         }
-        viewModelScope.launch {
-            _uiState.update { it.copy(updateState = UpdateUiState.Downloading(release, 0f)) }
-            val dlRes = AppUpdater.downloadApk(getApplication(), release.apkDownloadUrl) { prog ->
+        lastAvailableRelease = release
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateState = UpdateUiState.Downloading(
+                        release,
+                        DownloadProgressSnapshot(totalBytes = release.sizeBytes)
+                    )
+                )
+            }
+            val dlRes = AppUpdater.downloadApk(getApplication(), release.apkDownloadUrl) { snap ->
                 _uiState.update { cur ->
                     if (cur.updateState is UpdateUiState.Downloading) {
-                        cur.copy(updateState = UpdateUiState.Downloading(release, prog))
+                        cur.copy(updateState = UpdateUiState.Downloading(release, snap))
                     } else cur
                 }
             }
@@ -1752,6 +1770,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(updateState = UpdateUiState.Error(err.message ?: "APK 다운로드에 실패했어요"))
                 }
             }
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        val cur = _uiState.value.updateState
+        if (cur is UpdateUiState.Downloading) {
+            _uiState.update { it.copy(updateState = UpdateUiState.Available(cur.release)) }
         }
     }
 

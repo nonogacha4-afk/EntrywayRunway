@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -33,7 +34,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
+import com.entryway.runway.R
 import com.entryway.runway.data.CalendarThemeCatalog
+import com.entryway.runway.domain.DownloadProgressTracker
 import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.ui.CalendarBgMode
 import com.entryway.runway.ui.MainUiState
@@ -52,6 +60,7 @@ internal fun CalendarSettingsSheet(
     onPreDownloadCutoutModel: () -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    onCancelUpdateDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Box(
@@ -412,6 +421,14 @@ internal fun CalendarSettingsSheet(
                     }
                 }
 
+                val sparkleComposition by rememberLottieComposition(
+                    LottieCompositionSpec.RawRes(R.raw.lottie_cutout_sparkle)
+                )
+                val sparkleProgress by animateLottieCompositionAsState(
+                    composition = sparkleComposition,
+                    iterations = LottieConstants.IterateForever
+                )
+
                 when (val u = state.updateState) {
                     UpdateUiState.Idle -> {
                         Text(
@@ -429,7 +446,24 @@ internal fun CalendarSettingsSheet(
                         Text("최신 버전을 확인하고 있어요…", fontSize = 12.sp, color = AppColors.InkSecondary)
                     }
                     UpdateUiState.UpToDate -> {
-                        Text("지금 최신 버전(v${state.currentAppVersion})을 사용 중이에요.", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.InkPrimary)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (sparkleComposition != null) {
+                                LottieAnimation(
+                                    composition = sparkleComposition,
+                                    progress = { sparkleProgress },
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                            Text(
+                                "지금 최신 버전(v${state.currentAppVersion})을 사용 중이에요.",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AppColors.InkPrimary
+                            )
+                        }
                     }
                     is UpdateUiState.Available -> {
                         val sizeMb = if (u.release.sizeBytes > 0) "%.1f MB".format(u.release.sizeBytes / (1024f * 1024f)) else ""
@@ -457,17 +491,37 @@ internal fun CalendarSettingsSheet(
                         }
                     }
                     is UpdateUiState.Downloading -> {
-                        val pct = (u.progress * 100).roundToInt()
                         LinearProgressIndicator(
                             progress = { u.progress },
                             color = AppColors.Terracotta,
                             trackColor = AppColors.MutedSurface,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text("업데이트 파일 내려받는 중… ${pct}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.InkPrimary)
+                        Text(
+                            text = DownloadProgressTracker.formatProgressLabel(u.snapshot),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.InkPrimary
+                        )
                     }
                     is UpdateUiState.ReadyToInstall -> {
-                        Text("다운로드 완료! 설치 화면이 열리지 않으면 아래 설치 버튼을 눌러주세요.", fontSize = 12.sp, color = AppColors.InkPrimary)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (sparkleComposition != null) {
+                                LottieAnimation(
+                                    composition = sparkleComposition,
+                                    progress = { sparkleProgress },
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                            Text(
+                                "다운로드 완료! 설치 화면이 열리지 않으면 아래 설치 버튼을 눌러주세요.",
+                                fontSize = 12.sp,
+                                color = AppColors.InkPrimary
+                            )
+                        }
                     }
                     is UpdateUiState.Error -> {
                         Text(u.message, fontSize = 12.sp, color = AppColors.DangerRed)
@@ -475,19 +529,24 @@ internal fun CalendarSettingsSheet(
                 }
                 }
 
+                val isDownloading = state.updateState is UpdateUiState.Downloading
+                val canInstallOrRetry = state.updateState is UpdateUiState.Available ||
+                    state.updateState is UpdateUiState.ReadyToInstall ||
+                    state.updateState is UpdateUiState.Error
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = onDismiss,
+                        onClick = { if (isDownloading) onCancelUpdateDownload() else onDismiss() },
                         border = BorderStroke(1.dp, AppColors.BorderHairline),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("닫기", color = AppColors.InkPrimary)
+                        Text(
+                            text = if (isDownloading) "다운로드 취소" else "닫기",
+                            color = AppColors.InkPrimary
+                        )
                     }
-                    val isDownloading = state.updateState is UpdateUiState.Downloading
-                    val canInstall = state.updateState is UpdateUiState.Available || state.updateState is UpdateUiState.ReadyToInstall
                     Button(
                         onClick = {
-                            if (canInstall) onInstallUpdate() else onCheckUpdate()
+                            if (canInstallOrRetry) onInstallUpdate() else onCheckUpdate()
                         },
                         enabled = !isDownloading && state.updateState !is UpdateUiState.Checking,
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Terracotta),
@@ -498,6 +557,7 @@ internal fun CalendarSettingsSheet(
                                 is UpdateUiState.Available -> "지금 업데이트 설치"
                                 is UpdateUiState.ReadyToInstall -> "설치 화면 다시 열기"
                                 is UpdateUiState.Downloading -> "받는 중…"
+                                is UpdateUiState.Error -> "다시 시도"
                                 UpdateUiState.Checking -> "확인 중…"
                                 else -> "업데이트 확인"
                             },

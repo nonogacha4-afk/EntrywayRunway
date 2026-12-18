@@ -70,7 +70,9 @@ dependencies {
     implementation(libs.mediapipe.tasks.vision)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.coil.compose)
+    implementation(libs.lottie.compose)
     implementation(libs.androidx.exifinterface)
 
+    debugImplementation(libs.leakcanary.android)
     testImplementation(libs.junit)
 }

@@ -91,7 +91,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.entryway.runway.data.BackdropVisual
 import com.entryway.runway.data.DefaultRunwayBackdrops
 import com.entryway.runway.data.MagazineEdition

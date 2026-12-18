@@ -21,6 +21,7 @@ import com.entryway.runway.data.StageViewMode
 import com.entryway.runway.data.WeatherType
 import com.entryway.runway.data.seasonForYearMonth
 import com.entryway.runway.domain.ClassifiedImportResult
+import com.entryway.runway.domain.DownloadProgressSnapshot
 import com.entryway.runway.media.CutoutMode
 import com.entryway.runway.media.LocationWeatherInfo
 import java.io.File
@@ -82,7 +83,9 @@ sealed interface UpdateUiState {
     data object Checking : UpdateUiState
     data object UpToDate : UpdateUiState
     data class Available(val release: ReleaseInfo) : UpdateUiState
-    data class Downloading(val release: ReleaseInfo, val progress: Float) : UpdateUiState
+    data class Downloading(val release: ReleaseInfo, val snapshot: DownloadProgressSnapshot) : UpdateUiState {
+        val progress: Float get() = snapshot.fraction
+    }
     data class ReadyToInstall(val release: ReleaseInfo, val apkFile: File) : UpdateUiState
     data class Error(val message: String) : UpdateUiState
 }

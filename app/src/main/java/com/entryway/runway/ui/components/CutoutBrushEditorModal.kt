@@ -40,12 +40,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,10 +72,12 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.entryway.runway.domain.BrushEditorHistory
 import com.entryway.runway.media.ManualEraseStroke
 import com.entryway.runway.media.SmartStrokeMode
 import com.entryway.runway.media.SmartTouchStroke
 import com.entryway.runway.ui.theme.AppColors
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -121,10 +125,11 @@ fun CutoutBrushEditorModal(
 
     val smartStrokes = remember(originalBitmap) { mutableStateListOf<SmartTouchStroke>() }
     val activeSmartPoints = remember(originalBitmap) { mutableStateListOf<Pair<Float, Float>>() }
-    val eraseStrokes = remember(originalBitmap) { mutableStateListOf<ManualEraseStroke>() }
+    var eraseHistory by remember(originalBitmap) { mutableStateOf(BrushEditorHistory()) }
+    val eraseStrokes = eraseHistory.strokes
     val activeErasePoints = remember(originalBitmap) { mutableStateListOf<Pair<Float, Float>>() }
-    var brushSizeIndex by remember { mutableIntStateOf(1) }
-    val brushFraction = BrushPresets[brushSizeIndex].radiusFraction
+    var brushFraction by remember(originalBitmap) { mutableFloatStateOf(BrushPresets[1].radiusFraction) }
+    var activeEraseCursorPos by remember { mutableStateOf<Offset?>(null) }
 
     val currentToolMode by rememberUpdatedState(toolMode)
     val currentBrushFraction by rememberUpdatedState(brushFraction)
@@ -328,21 +333,27 @@ fun CutoutBrushEditorModal(
                                 if (modeAtDown == ClipperToolMode.ERASE) {
                                     activeErasePoints.clear()
                                     activeErasePoints.add(toNorm(down.position))
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val pressed = event.changes.firstOrNull { it.pressed } ?: break
-                                        pressed.consume()
-                                        val nextPt = toNorm(pressed.position)
-                                        val lastPt = activeErasePoints.lastOrNull()
-                                        if (lastPt == null || hypot(nextPt.first - lastPt.first, nextPt.second - lastPt.second) > 0.002f) {
-                                            activeErasePoints.add(nextPt)
+                                    activeEraseCursorPos = down.position
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val pressed = event.changes.firstOrNull { it.pressed } ?: break
+                                            pressed.consume()
+                                            activeEraseCursorPos = pressed.position
+                                            val nextPt = toNorm(pressed.position)
+                                            val lastPt = activeErasePoints.lastOrNull()
+                                            if (lastPt == null || hypot(nextPt.first - lastPt.first, nextPt.second - lastPt.second) > 0.002f) {
+                                                activeErasePoints.add(nextPt)
+                                            }
                                         }
+                                    } finally {
+                                        activeEraseCursorPos = null
                                     }
                                     if (activeErasePoints.isNotEmpty()) {
-                                        eraseStrokes.add(
+                                        eraseHistory = eraseHistory.push(
                                             ManualEraseStroke(
                                                 points = activeErasePoints.toList(),
-                                                radiusFraction = currentBrushFraction
+                                                radiusFraction = BrushEditorHistory.clampBrushFraction(currentBrushFraction)
                                             )
                                         )
                                         activeErasePoints.clear()
@@ -472,7 +483,7 @@ fun CutoutBrushEditorModal(
 
                         fun drawErase(pts: List<Pair<Float, Float>>, radiusFrac: Float) {
                             if (pts.isEmpty()) return
-                            val radiusPx = (radiusFrac * minDrawDim).coerceAtLeast(4f)
+                            val radiusPx = BrushEditorHistory.brushRadiusPx(radiusFrac, drawW, drawH)
                             val c = Color(0xFFD94A3D).copy(alpha = 0.48f)
                             if (pts.size == 1) {
                                 drawCircle(
@@ -508,6 +519,23 @@ fun CutoutBrushEditorModal(
                             }
                             if (activeErasePoints.isNotEmpty()) {
                                 drawErase(activeErasePoints, brushFraction)
+                            }
+                        }
+                        if (toolMode == ClipperToolMode.ERASE) {
+                            activeEraseCursorPos?.let { cursor ->
+                                val liveRadius = BrushEditorHistory.brushRadiusPx(brushFraction, drawW, drawH)
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    radius = liveRadius,
+                                    center = cursor,
+                                    style = Stroke(width = 3.dp.toPx())
+                                )
+                                drawCircle(
+                                    color = Color(0xFFD94A3D).copy(alpha = 0.92f),
+                                    radius = liveRadius,
+                                    center = cursor,
+                                    style = Stroke(width = 1.5.dp.toPx())
+                                )
                             }
                         }
                     }
@@ -624,13 +652,15 @@ fun CutoutBrushEditorModal(
                     Spacer(Modifier.weight(1f))
 
                     if (eraseActive) {
-                        BrushPresets.forEachIndexed { idx, preset ->
-                            val selected = idx == brushSizeIndex
+                        BrushPresets.forEach { preset ->
+                            val selected = abs(brushFraction - preset.radiusFraction) < 0.008f
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (selected) AppColors.Terracotta else AppColors.CardBg,
                                 border = if (selected) null else BorderStroke(1.dp, AppColors.BorderHairline),
-                                modifier = Modifier.clickable(enabled = !isApplying) { brushSizeIndex = idx }
+                                modifier = Modifier.clickable(enabled = !isApplying) {
+                                    brushFraction = preset.radiusFraction
+                                }
                             ) {
                                 Text(
                                     text = preset.label,
@@ -661,10 +691,40 @@ fun CutoutBrushEditorModal(
                     }
                 }
 
+                if (toolMode == ClipperToolMode.ERASE) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "크기",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.InkSecondary
+                        )
+                        Slider(
+                            value = brushFraction,
+                            onValueChange = {
+                                brushFraction = BrushEditorHistory.clampBrushFraction(it)
+                            },
+                            valueRange = BrushEditorHistory.MIN_BRUSH_FRACTION..BrushEditorHistory.MAX_BRUSH_FRACTION,
+                            enabled = !isApplying,
+                            colors = SliderDefaults.colors(
+                                thumbColor = AppColors.Terracotta,
+                                activeTrackColor = AppColors.Terracotta
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(26.dp)
+                        )
+                    }
+                }
+
                 // Bottom Action Row
                 val hasWork = aiPreviewMatte != null || eraseStrokes.isNotEmpty()
-                val canUndoAny = (toolMode == ClipperToolMode.ERASE && eraseStrokes.isNotEmpty()) ||
-                    smartStrokes.isNotEmpty() || eraseStrokes.isNotEmpty()
+                val canUndoAny = (toolMode == ClipperToolMode.ERASE && eraseHistory.canUndo) ||
+                    smartStrokes.isNotEmpty() || eraseHistory.canUndo
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -673,13 +733,13 @@ fun CutoutBrushEditorModal(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            if (toolMode == ClipperToolMode.ERASE && eraseStrokes.isNotEmpty()) {
-                                eraseStrokes.removeAt(eraseStrokes.lastIndex)
+                            if (toolMode == ClipperToolMode.ERASE && eraseHistory.canUndo) {
+                                eraseHistory = eraseHistory.undo()
                             } else if (smartStrokes.isNotEmpty()) {
                                 smartStrokes.removeAt(smartStrokes.lastIndex)
                                 onRunAiTouchStrokes(smartStrokes.toList())
-                            } else if (eraseStrokes.isNotEmpty()) {
-                                eraseStrokes.removeAt(eraseStrokes.lastIndex)
+                            } else if (eraseHistory.canUndo) {
+                                eraseHistory = eraseHistory.undo()
                             }
                         },
                         enabled = canUndoAny && !isApplying,
@@ -687,21 +747,30 @@ fun CutoutBrushEditorModal(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.height(44.dp)
                     ) {
-                        Text("되돌리기", fontSize = 12.sp, color = AppColors.InkPrimary)
+                        Text("되돌리기", fontSize = 11.5.sp, color = AppColors.InkPrimary)
                     }
                     OutlinedButton(
-                        onClick = {
-                            smartStrokes.clear()
-                            eraseStrokes.clear()
-                            stickerPreviewMode = false
-                            onRunAiTouchStrokes(emptyList())
-                        },
-                        enabled = canUndoAny && !isApplying,
+                        onClick = { eraseHistory = eraseHistory.redo() },
+                        enabled = eraseHistory.canRedo && !isApplying,
                         border = BorderStroke(1.dp, AppColors.BorderHairline),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.height(44.dp)
                     ) {
-                        Text("초기화", fontSize = 12.sp, color = AppColors.InkPrimary)
+                        Text("다시", fontSize = 11.5.sp, color = AppColors.InkPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            smartStrokes.clear()
+                            eraseHistory = eraseHistory.clear()
+                            stickerPreviewMode = false
+                            onRunAiTouchStrokes(emptyList())
+                        },
+                        enabled = (canUndoAny || eraseHistory.canRedo) && !isApplying,
+                        border = BorderStroke(1.dp, AppColors.BorderHairline),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(44.dp)
+                    ) {
+                        Text("초기화", fontSize = 11.5.sp, color = AppColors.InkPrimary)
                     }
                     Button(
                         onClick = {

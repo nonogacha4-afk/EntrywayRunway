@@ -10,7 +10,9 @@ onnxruntime = "1.21.0"
 mlkitSubjectSegmentation = "16.0.0-beta1"
 mediapipeTasksVision = "1.0.0"
 coroutinesPlayServices = "1.10.1"
-coil = "2.7.0"
+coil = "3.2.0"
+lottie = "6.6.7"
+leakcanary = "2.14"
 exifinterface = "1.4.0"
 junit = "4.13.2"
 
@@ -34,7 +36,9 @@ onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime
 mlkit-subject-segmentation = { group = "com.google.android.gms", name = "play-services-mlkit-subject-segmentation", version.ref = "mlkitSubjectSegmentation" }
 mediapipe-tasks-vision = { group = "com.google.mediapipe", name = "tasks-vision", version.ref = "mediapipeTasksVision" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutinesPlayServices" }
-coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+lottie-compose = { group = "com.airbnb.android", name = "lottie-compose", version.ref = "lottie" }
+leakcanary-android = { group = "com.squareup.leakcanary", name = "leakcanary-android", version.ref = "leakcanary" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

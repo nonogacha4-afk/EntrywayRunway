@@ -3,13 +3,18 @@ package com.entryway.runway.data
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.entryway.runway.domain.DownloadProgressSnapshot
+import com.entryway.runway.domain.DownloadProgressTracker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.coroutines.coroutineContext
 
 data class ReleaseInfo(
     val latestVersion: String,
@@ -87,14 +92,13 @@ object AppUpdater {
     suspend fun downloadApk(
         context: Context,
         downloadUrl: String,
-        onProgress: (Float) -> Unit
+        onProgress: (DownloadProgressSnapshot) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val outFile = File(updatesDir, "EntrywayRunway-update.apk")
+        val tmpFile = File(updatesDir, "EntrywayRunway-update.apk.part")
         try {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, "EntrywayRunway-update.apk")
-            val tmpFile = File(updatesDir, "EntrywayRunway-update.apk.part")
-
             conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 12000
@@ -106,25 +110,45 @@ object AppUpdater {
                 return@withContext Result.failure(IllegalStateException("다운로드 실패 ($code)"))
             }
 
-            val total = conn.contentLengthLong.coerceAtLeast(1L)
+            val total = conn.contentLengthLong.coerceAtLeast(0L)
             var downloaded = 0L
+            val startedMs = android.os.SystemClock.elapsedRealtime()
+            var lastEmitMs = startedMs
             conn.inputStream.use { input ->
                 FileOutputStream(tmpFile).use { output ->
                     val buf = ByteArray(16 * 1024)
                     while (true) {
+                        coroutineContext.ensureActive()
                         val read = input.read(buf)
                         if (read == -1) break
                         output.write(buf, 0, read)
                         downloaded += read
-                        onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f))
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        if (nowMs - lastEmitMs >= 120L) {
+                            lastEmitMs = nowMs
+                            val rate = DownloadProgressTracker.computeRate(downloaded, nowMs - startedMs)
+                            onProgress(DownloadProgressSnapshot(downloaded, total, rate))
+                        }
                     }
                 }
             }
+            val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedMs
+            val finalTotal = if (total > 0L) total else downloaded
+            val finalRate = DownloadProgressTracker.computeRate(downloaded, elapsedMs)
+            onProgress(DownloadProgressSnapshot(downloaded, finalTotal, finalRate))
+
+            if (!DownloadProgressTracker.validateDownloadedApk(downloaded, total)) {
+                tmpFile.delete()
+                return@withContext Result.failure(IllegalStateException("다운로드 파일 검증에 실패했어요. 다시 시도해 주세요."))
+            }
             if (outFile.exists()) outFile.delete()
             tmpFile.renameTo(outFile)
-            onProgress(1f)
             Result.success(outFile)
+        } catch (ce: CancellationException) {
+            tmpFile.delete()
+            throw ce
         } catch (t: Throwable) {
+            tmpFile.delete()
             Result.failure(t)
         } finally {
             conn?.disconnect()
